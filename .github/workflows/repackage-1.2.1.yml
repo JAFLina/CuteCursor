@@ -1,0 +1,36 @@
+name: Repackage CuteCursor 1.2.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/repackage-1.2.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify the tested Windows builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/c923f0e8432e079e2d4afb9ca213279288707a60' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/6fd948ae4f6d4382b0e5d2359e706051da06b64e' > CuteCursor-Portable-x64.zip
+          cat > SHA256.txt <<'CHECKSUMS'
+          8e4ad01865395a440b9e07a2e70ff893cc7d6d2ba552512348e5002ebe94901a  CuteCursor-Setup-x64.exe
+          adc8a67a5f2ed6fc34f6430f19df617f99e246efe9670d7403a3cc0baaef758a  CuteCursor-Portable-x64.zip
+          CHECKSUMS
+          sha256sum --check SHA256.txt
+          unzip -tq CuteCursor-Portable-x64.zip
+      - name: Publish the verified installer and portable edition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: JAFLina/CuteCursor
+        run: |
+          set -euo pipefail
+          gh release upload v1.2.1 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip SHA256.txt --clobber
+          gh release view v1.2.1 --json url,assets
