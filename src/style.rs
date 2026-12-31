@@ -38,7 +38,7 @@ pub fn theme(ctx: &Context, dark: bool, accent: Color32) {
     ] {
         w.corner_radius = 10.into();
         w.bg_stroke = Stroke::NONE;
-        w.weak_bg_fill = soft;
+        w.weak_bg_fill = soft.gamma_multiply(0.78);
     }
     v.widgets.hovered.weak_bg_fill = accent;
     v.widgets.hovered.expansion = 1.5;
@@ -63,7 +63,8 @@ pub fn theme(ctx: &Context, dark: bool, accent: Color32) {
 }
 pub fn card(u: &Ui) -> Frame {
     Frame::new()
-        .fill(u.visuals().window_fill)
+        .fill(u.visuals().window_fill.gamma_multiply(0.82))
+        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(78)))
         .corner_radius(20)
         .inner_margin(16)
         .shadow(Shadow {

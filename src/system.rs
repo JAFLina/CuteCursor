@@ -54,7 +54,7 @@ pub fn startup(on: bool) -> Result<()> {
     if on {
         k.set_value(
             "CuteCursor",
-            &format!("\"{}\"", std::env::current_exe()?.display()),
+            &format!("\"{}\" --tray", std::env::current_exe()?.display()),
         )?
     } else {
         delete(&k, "CuteCursor")?
@@ -283,6 +283,25 @@ fn live_scheme() -> Result<()> {
         apply("Cocoa Bunny", &crate::target::scheme(&p, true)?)?;
         let all = snapshot(&key()?)?;
         ensure!(all[..17].iter().all(Option::is_some));
+        let running = crate::motion::start(p)?;
+        ensure!(snapshot(&key()?)? == all);
+        drop(running);
+        reload(0)?;
+        ensure!(snapshot(&key()?)? == all);
+        let png = crate::codec::import(Path::new("assets/CuteCursor.png"))?;
+        let single = crate::library::install(&png)?;
+        apply(
+            "Editor",
+            &(0..17).map(|r| (r, single.clone())).collect::<Vec<_>>(),
+        )?;
+        let imported = snapshot(&key()?)?;
+        ensure!(
+            imported[..17]
+                .iter()
+                .all(|role| role.is_some() && role == &imported[0])
+        );
+        restore("undo.json")?;
+        ensure!(snapshot(&key()?)? == all);
         defaults()?;
         ensure!(status() == "Windows Default");
         restore("undo.json")?;

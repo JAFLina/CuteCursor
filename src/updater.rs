@@ -1,0 +1,91 @@
+use anyhow::{Context, Result, ensure};
+use semver::Version;
+use sha2::{Digest, Sha256};
+use std::{fs, io::Write, os::windows::process::CommandExt, process::Command};
+
+fn fetch(url: &str, limit: usize) -> Result<Vec<u8>> {
+    let curl = std::path::PathBuf::from(std::env::var_os("SystemRoot").context("Windows")?)
+        .join("System32/curl.exe");
+    let r = Command::new(curl)
+        .creation_flags(0x08000000)
+        .args([
+            "--disable",
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "120",
+            "--max-filesize",
+            &limit.to_string(),
+            "-A",
+            "CuteCursor",
+            url,
+        ])
+        .output()?;
+    ensure!(
+        r.status.success() && r.stdout.len() <= limit,
+        "GitHub · {}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    Ok(r.stdout)
+}
+pub fn latest() -> Result<Option<Version>> {
+    let data: serde_json::Value = serde_json::from_slice(&fetch(
+        "https://api.github.com/repos/JAFLina/CuteCursor/releases/latest",
+        524288,
+    )?)?;
+    let v = Version::parse(
+        data["tag_name"]
+            .as_str()
+            .and_then(|s| s.strip_prefix('v'))
+            .context("GitHub tag")?,
+    )?;
+    Ok((v > Version::parse(env!("CARGO_PKG_VERSION"))?).then_some(v))
+}
+fn verify(bytes: &[u8], manifest: &[u8]) -> Result<()> {
+    let expected = format!("{:x}  CuteCursor.exe", Sha256::digest(bytes));
+    ensure!(
+        bytes.starts_with(b"MZ")
+            && std::str::from_utf8(manifest)?
+                .lines()
+                .any(|line| line == expected),
+        "SHA-256"
+    );
+    Ok(())
+}
+pub fn install(v: Version) -> Result<()> {
+    let base = format!("https://github.com/JAFLina/CuteCursor/releases/download/v{v}");
+    let manifest = fetch(&format!("{base}/SHA256.txt"), 16384)?;
+    let bytes = fetch(&format!("{base}/CuteCursor.exe"), 67108864)?;
+    verify(&bytes, &manifest)?;
+    let exe = std::env::current_exe()?;
+    let tmp = exe.with_extension(format!("{}.new", std::process::id()));
+    let backup = exe.with_extension("previous.exe");
+    let mut file = fs::File::create_new(&tmp)?;
+    let result = (|| -> Result<()> {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        verify(&fs::read(&tmp)?, &manifest)?;
+        fs::rename(&exe, &backup)?;
+        if let Err(e) = fs::rename(&tmp, &exe) {
+            fs::rename(&backup, &exe)?;
+            return Err(e.into());
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+#[test]
+fn check_digest() {
+    let b = b"MZExample";
+    let good = format!("{:x}  CuteCursor.exe\n", Sha256::digest(b));
+    assert!(verify(b, good.as_bytes()).is_ok());
+    assert!(verify(b"MZOther", good.as_bytes()).is_err());
+    assert!(verify(b, good.replace(".exe", ".zip").as_bytes()).is_err());
+}

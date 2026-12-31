@@ -83,11 +83,15 @@ enum Event {
     Import(Theme),
     Edit(codec::Clip),
     Info(String),
+    Update(Option<semver::Version>),
+    Installed,
 }
 pub struct App {
     play: play::Play,
     styled: Option<(bool, [u8; 3])>,
     pending: bool,
+    update_available: Option<semver::Version>,
+    installed: bool,
     cfg: Config,
     db: Vec<Theme>,
     faces: Vec<TextureHandle>,
@@ -164,11 +168,7 @@ impl App {
         {
             cfg.pet = Default::default()
         }
-        if cfg.live && cfg.pet.animal.is_none() {
-            cfg.pet.animal = Some([0, 8, 15][cfg.pet.kind]);
-            cfg.pet.toys = true;
-        }
-        if !cfg.live && cfg.pet.animal.is_none() {
+        if cfg.pet.animal.is_none() {
             cfg.pet = crate::motion::Pet {
                 animal: Some(34),
                 fur: crate::chase::fur(34),
@@ -182,7 +182,14 @@ impl App {
                 .clone()
                 .filter(|v| v.valid() && v.animal.is_some())
                 .unwrap_or_else(|| cfg.pet.clone());
-            match crate::motion::start(active.clone()) {
+            let start = || -> Result<_> {
+                let name = crate::chase::name(active.animal.unwrap_or(34));
+                if system::status() != format!("CuteCursor · {name}") {
+                    system::apply(name, &crate::target::scheme(&active, true)?)?;
+                }
+                crate::motion::start(active.clone())
+            };
+            match start() {
                 Ok(run) => {
                     play.run = Some(run);
                     play.active = Some(active)
@@ -199,6 +206,8 @@ impl App {
             play,
             styled: None,
             pending: false,
+            update_available: None,
+            installed: false,
             cfg,
             db,
             faces,
@@ -317,6 +326,15 @@ impl App {
             }
             Event::Edit(clip) => self.editor.load(clip)?,
             Event::Import(t) => self.add(c, t)?,
+            Event::Installed => {
+                self.installed = true;
+                self.update_available = None;
+                return Ok(l[123].clone());
+            }
+            Event::Update(v) => {
+                self.update_available = v.clone();
+                return Ok(v.map_or_else(|| l[60].clone(), |v| format!("{} · {v}", l[59])));
+            }
             Event::Info(s) => return Ok(s),
         }
         Ok(l[52].clone())
@@ -807,8 +825,9 @@ impl App {
                 let act = card(u)
                     .show(u, |u| self.editor.show(u, l, &mut self.role))
                     .inner?;
-                if act == 3 {
-                    self.stop_pet()
+                if matches!(act, 3 | 5) {
+                    self.stop_pet();
+                    self.sys = system::status();
                 }
                 if act == 4 {
                     let mut t = self.db[self.pick].clone();
@@ -836,29 +855,22 @@ impl App {
                     .show(u, |u| -> Result<()> {
                         u.vertical_centered(|u| {
                             u.image((self.happy.id(), Vec2::splat(145.)));
-                            u.heading("CuteCursor  1.2.1");
+                            u.heading("CuteCursor  1.3.0");
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
                             u.label(format!("34 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
-                        if u.button(&l[44]).clicked()
-                            && let Some(p) = rfd::FileDialog::new()
-                                .add_filter("version", &["txt"])
-                                .pick_file()
-                        {
-                            let b = codec::read(&p)?;
-                            let v = semver::Version::parse(std::str::from_utf8(&b)?.trim())?;
-                            self.note(
-                                &c,
-                                format!(
-                                    "{} · {v}",
-                                    l[if v > semver::Version::parse(env!("CARGO_PKG_VERSION"))? {
-                                        59
-                                    } else {
-                                        60
-                                    }]
-                                ),
-                            )
+                        if self.installed {
+                            u.label(&l[123]);
+                        } else if let Some(v) = self.update_available.clone() {
+                            if u.button(format!("{} · v{v}", l[122])).clicked() {
+                                self.job(&c, move || {
+                                    crate::updater::install(v)?;
+                                    Ok(Event::Installed)
+                                })
+                            }
+                        } else if u.button(format!("GitHub · {}", l[44])).clicked() {
+                            self.job(&c, || Ok(Event::Update(crate::updater::latest()?)))
                         }
                         Ok(())
                     })
@@ -873,6 +885,12 @@ impl eframe::App for App {
         self.play.run = None;
     }
     fn update(&mut self, c: &Context, _: &mut eframe::Frame) {
+        if self.styled.is_none()
+            && self.tray.is_some()
+            && std::env::args_os().any(|a| a == "--tray")
+        {
+            c.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
         let before = self.cfg.clone();
         static WORDS: std::sync::LazyLock<[Vec<String>; 5]> =
             std::sync::LazyLock::new(|| std::array::from_fn(locale));
@@ -1113,7 +1131,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 122);
+            assert_eq!(l.len(), 124);
             assert!(!l.iter().any(String::is_empty))
         }
     }

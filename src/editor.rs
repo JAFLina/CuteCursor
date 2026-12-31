@@ -47,11 +47,12 @@ impl Editor {
             return Ok(0);
         };
         let (w, h) = src.frames[0].dimensions();
+        let count = src.frames.len();
         let mut change = false;
         let mut action = 0;
-        u.columns(2, |cols| {
+        u.columns(2, |cols| -> Result<()> {
             let u = &mut cols[0];
-            u.label(format!("{w} × {h}   /   {} {}", src.frames.len(), l[88]));
+            u.label(format!("{w} × {h}   /   {} {}", count, l[88]));
             change |= u
                 .add(Slider::new(&mut self.size, 16..=256).text(&l[24]))
                 .changed();
@@ -81,6 +82,9 @@ impl Editor {
                         .changed();
                 }
             });
+            if change {
+                self.refresh()?;
+            }
             if let Some(c) = &mut self.out {
                 u.horizontal_wrapped(|u| {
                     for i in 0..2 {
@@ -92,6 +96,9 @@ impl Editor {
                     }
                 });
                 u.label(&l[64]);
+                if u.button(&l[121]).clicked() {
+                    action = 5;
+                }
                 crate::roles(u, l, role);
                 u.horizontal_wrapped(|u| {
                     if u.button(format!("{} CUR", l[26])).clicked() {
@@ -149,10 +156,8 @@ impl Editor {
                     u.painter().circle_filled(p, 2., Color32::RED);
                 });
             }
-        });
-        if change {
-            self.refresh()?
-        }
+            Ok(())
+        })?;
         if let Some(c) = &self.out {
             match action {
                 1 | 2 => {
@@ -173,7 +178,17 @@ impl Editor {
                         return Ok(0);
                     }
                 }
-                3 => system::apply("Editor", &[(*role, library::install(c)?)])?,
+                3 | 5 => {
+                    let path = library::install(c)?;
+                    let paths = if action == 5 {
+                        (0..system::KEYS.len())
+                            .map(|r| (r, path.clone()))
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![(*role, path)]
+                    };
+                    system::apply("Editor", &paths)?;
+                }
                 _ => {}
             }
         }

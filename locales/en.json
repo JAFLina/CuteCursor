@@ -43,7 +43,7 @@
   "Undo",
   "Check files",
   "Save Windows scheme",
-  "Check update file",
+  "Check for updates",
   "Exit",
   "Open",
   "Opacity",
@@ -98,7 +98,7 @@
   "Speed",
   "Gap",
   "Move over the preview",
-  "Follows the arrow while CuteCursor runs, including in the tray. Stops with the mouse.",
+  "The scheme stays after exit. Minimize to tray to keep chasing.",
   "Enable motion",
   "Stop motion",
   "Loop animation",
@@ -120,5 +120,7 @@
   "Restore Windows cursors",
   "Windows cursors restored",
   "Target size",
-  "Apply all 17"
+  "Apply all 17",
+  "Update",
+  "Update installed. Restart CuteCursor."
 ]

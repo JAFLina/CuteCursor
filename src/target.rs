@@ -105,7 +105,7 @@ pub fn role(p: &Pet, r: usize, permanent: bool) -> Result<Clip> {
     if permanent && r == 0 {
         return p.clip(p.size, true);
     }
-    let id = if p.chasing() { p.target } else { 0 };
+    let id = p.target;
     let target = p.targets[id];
     if r == 0 {
         let side = if target.size > 28 { 48 } else { 32 };

@@ -43,7 +43,7 @@
   "Rückgängig",
   "Dateien prüfen",
   "Schema speichern",
-  "Updatedatei prüfen",
+  "Nach Updates suchen",
   "Beenden",
   "Öffnen",
   "Deckkraft",
@@ -98,7 +98,7 @@
   "Tempo",
   "Abstand",
   "Maus über Vorschau bewegen",
-  "Folgt dem Pfeil bei laufender App. Stoppt mit der Maus.",
+  "Das Schema bleibt nach dem Beenden. Für die Jagd minimieren.",
   "Aktivieren",
   "Stoppen",
   "Endlosschleife",
@@ -120,5 +120,7 @@
   "Windows-Zeiger laden",
   "Wiederhergestellt",
   "Zielgröße",
-  "Alle 17 anwenden"
+  "Alle 17 anwenden",
+  "Aktualisieren",
+  "Update installiert. CuteCursor neu starten."
 ]

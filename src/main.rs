@@ -10,6 +10,7 @@ mod style;
 mod system;
 mod target;
 mod tray;
+mod updater;
 use eframe::egui::*;
 fn choose() -> Option<std::path::PathBuf> {
     rfd::FileDialog::new()

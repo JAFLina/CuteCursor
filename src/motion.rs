@@ -1,22 +1,17 @@
-use crate::{art, codec::Clip};
+use crate::codec::Clip;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{Sender, channel};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
-const N: usize = 24;
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pet {
     #[serde(default)]
     pub animal: Option<usize>,
     #[serde(default)]
-    pub toys: bool,
-    #[serde(default)]
     pub target: usize,
     #[serde(default = "crate::target::defaults")]
     pub targets: [crate::target::Target; 8],
-    pub kind: usize,
     pub fur: [u8; 3],
-    pub toy: [u8; 3],
     pub size: u32,
     pub speed: u32,
     pub offset: i32,
@@ -25,12 +20,9 @@ impl Default for Pet {
     fn default() -> Self {
         Self {
             animal: None,
-            toys: false,
             target: 0,
             targets: crate::target::defaults(),
-            kind: 0,
             fur: [255, 205, 147],
-            toy: [236, 99, 150],
             size: 64,
             speed: 100,
             offset: 26,
@@ -38,9 +30,6 @@ impl Default for Pet {
     }
 }
 impl Pet {
-    pub fn chasing(&self) -> bool {
-        self.animal.is_some() && !self.toys
-    }
     pub fn preset(i: usize) -> Self {
         Self {
             animal: Some(i),
@@ -50,8 +39,7 @@ impl Pet {
         }
     }
     pub fn valid(&self) -> bool {
-        self.kind < 3
-            && self.target < 8
+        self.target < 8
             && self.targets.iter().all(|t| (8..=40).contains(&t.size))
             && self.animal.is_none_or(|i| i <= 34)
             && (32..=112).contains(&self.size)
@@ -59,134 +47,8 @@ impl Pet {
             && (0..=48).contains(&self.offset)
     }
     pub fn clip(&self, n: u32, arrow: bool) -> Result<Clip> {
-        ensure!((24..=192).contains(&n) && self.kind < 3 && (25..=250).contains(&self.speed));
-        if self.chasing() {
-            return crate::chase::clip(self, n, arrow);
-        }
-        self.toy_clip(n, arrow, None)
-    }
-    pub fn toy_clip(&self, n: u32, arrow: bool, single: Option<usize>) -> Result<Clip> {
-        let [r, g, b] = self.fur;
-        let fur = format!("#{r:02x}{g:02x}{b:02x}");
-        let [r, g, b] = self.toy;
-        let toy = format!("#{r:02x}{g:02x}{b:02x}");
-        let mut frames = Vec::new();
-        for i in single.unwrap_or(0)..single.map_or(if arrow { N } else { N + 3 }, |f| f + 1) {
-            let a = std::f32::consts::TAU * i as f32 / N as f32;
-            let bob = 3. * (a * 2.).cos();
-            let paw = 5. * a.sin();
-            let strike = if i >= N { [5., 26., 14.][i - N] } else { 0. };
-            let animal = self.animal.unwrap_or([0, 8, 15][self.kind]);
-            let base = if animal == 34 { 8 } else { animal };
-            let [red, green, blue] = crate::chase::fur(base);
-            let head = art::face(base, false).replacen(
-                &format!("#{red:02x}{green:02x}{blue:02x}"),
-                &fur,
-                1,
-            );
-            let tail = if (8..=12).contains(&base) {
-                "M19 62Q3 49 6 65Q7 74 20 74Z".to_owned()
-            } else {
-                format!(
-                    "M20 74Q-2 68 9 {}Q15 {} 16 53Q13 61 24 61Z",
-                    42. + paw,
-                    36. + paw
-                )
-            };
-            let (x, y) = (
-                76. + 2. * a.sin(),
-                match self.kind {
-                    1 => 76. - 18. * a.sin().abs(),
-                    2 => 68. + 8. * a.cos(),
-                    _ => 73.,
-                },
-            );
-            let detail = match self.kind {
-                0 => {
-                    "<path d='M-14 -7Q0 -7 10 12M-11 -12Q4 -11 14 6M-16 0Q-2 1 4 15M-13 9L-6 14M-6 -15Q10 -15 15 -2'/>"
-                }
-                1 => "<path d='M-16 0H16M0 -16Q-15 0 0 16M0 -16Q15 0 0 16'/>",
-                _ => {
-                    "<path fill='white' d='M0 -12L3 -4L12 -4L5 2L8 10L0 5L-8 10L-5 2L-12 -4L-3 -4Z'/>"
-                }
-            };
-            let thread = if self.kind == 0 {
-                format!(
-                    "<path d='M74 87Q68 {} 56 93T37 96' fill='none' stroke='{toy}' stroke-width='3'/>",
-                    97. + bob
-                )
-            } else {
-                String::new()
-            };
-            let body = format!(
-                "<g stroke='#493249' stroke-width='3.7' fill='{fur}' stroke-linecap='round' stroke-linejoin='round'><path d='{tail}'/><ellipse cx='34' cy='67' rx='22' ry='19'/><ellipse cx='26' cy='{}' rx='11' ry='7'/><ellipse cx='46' cy='{}' rx='10' ry='7'/><g transform='translate(9 {}) scale(.65)'>{head}</g>{thread}<g transform='translate({x} {y}) rotate({})'><circle r='18' fill='{toy}'/><g fill='none' stroke='white' stroke-width='2.5'>{detail}</g></g><path d='M43 64Q49 {} 58 {}Q70 {} 59 {}L50 78'/></g>",
-                84. + paw,
-                84. - paw,
-                3. + bob,
-                i * 15,
-                65. + paw,
-                58. + paw,
-                60. + paw,
-                71. + paw
-            );
-            let body = if i >= N {
-                format!(
-                    "{body}<g transform='translate({strike} 0)'><path d='M{} 61L51 64' stroke='{fur}' stroke-width='12'/><circle cx='51' cy='64' r='9' stroke='#493249' stroke-width='2' fill='{fur}'/><circle cx='53' cy='64' r='4' fill='#ed8f9b'/></g>",
-                    44. - strike
-                )
-            } else {
-                body
-            };
-            let content = if arrow {
-                format!(
-                    "<g transform='translate(15 14) scale(.86)'>{body}</g><path stroke='#37283c' stroke-width='4' stroke-linejoin='round' fill='white' d='M3 3L12 42L20 26L37 24Z'/>"
-                )
-            } else {
-                body
-            };
-            frames.push(art::render(art::svg(&content).as_bytes(), n)?);
-        }
-        if !arrow && single.is_none() {
-            let mut pet = self.clone();
-            pet.animal = Some(self.animal.unwrap_or([0, 8, 15][self.kind]));
-            for id in [50, 51] {
-                frames.push(crate::chase::frame(&pet, id, n, false)?);
-            }
-        }
-        Ok(Clip {
-            frames,
-            hot: [3 * n / 100; 2],
-            ticks: (0..if single.is_some() {
-                1
-            } else if arrow {
-                N as u32
-            } else {
-                N as u32 + 5
-            })
-                .map(|k| ((k + 1) * 300 / self.speed) - (k * 300 / self.speed))
-                .collect(),
-        })
-    }
-}
-#[derive(Default)]
-pub struct Travel {
-    last: Option<(i32, i32)>,
-    phase: f32,
-}
-impl Travel {
-    pub fn frame(&mut self, x: i32, y: i32, speed: u32) -> usize {
-        if let Some((px, py)) = self.last.replace((x, y)) {
-            let dx = (x - px) as f32;
-            let dy = (y - py) as f32;
-            let sign = if dx.abs() > dy.abs() {
-                dx.signum()
-            } else {
-                dy.signum()
-            };
-            self.phase = (self.phase + sign * dx.hypot(dy).min(60.) * speed as f32 / 680.)
-                .rem_euclid(N as f32);
-        }
-        self.phase as usize % N
+        ensure!((24..=192).contains(&n) && (25..=250).contains(&self.speed));
+        crate::chase::clip(self, n, arrow)
     }
 }
 pub struct Running {
@@ -282,8 +144,6 @@ pub fn start(p: Pet) -> Result<Running> {
                 };
                 let size = SIZE { cx: n, cy: n };
                 let origin = POINT { x: 0, y: 0 };
-                let mut travel = Travel::default();
-                let mut idle = std::time::Instant::now();
                 let mut chase = crate::chase::Chase::default();
                 let mut last = std::time::Instant::now();
                 let mut drawn = None;
@@ -346,30 +206,19 @@ pub fn start(p: Pet) -> Result<Running> {
                                 ) < 0);
                         let stage = press.tick(down);
                         if active {
-                            let mut index = travel.frame(x, y, p.speed);
-                            let d = p.offset.clamp(0, 64);
-                            let mut pt = POINT { x: x + d, y: y + d };
-                            if p.chasing() {
-                                let dt = last.elapsed().as_secs_f32().min(0.06);
-                                last = std::time::Instant::now();
-                                let target = (x as f32, y as f32);
-                                let (cx, cy, id) = if let Some(s) = stage {
-                                    chase.strike(target, &p, s)
-                                } else {
-                                    chase.step(target, dt, &p)
-                                };
-                                index = id;
-                                pt = POINT {
-                                    x: cx.round() as i32 - n / 2,
-                                    y: cy.round() as i32 - n / 2,
-                                };
-                            }
-                            if !p.chasing() {
-                                if moved || stage.is_some() {
-                                    idle = std::time::Instant::now();
-                                }
-                                index = toy_frame(index, stage, idle.elapsed().as_secs_f32());
-                            }
+                            let dt = last.elapsed().as_secs_f32().min(0.06);
+                            last = std::time::Instant::now();
+                            let target = (x as f32, y as f32);
+                            let (cx, cy, index) = if let Some(s) = stage {
+                                chase.strike(target, &p, s)
+                            } else {
+                                chase.step(target, dt, &p)
+                            };
+
+                            let mut pt = POINT {
+                                x: cx.round() as i32 - n / 2,
+                                y: cy.round() as i32 - n / 2,
+                            };
                             let mut mi: MONITORINFO = zeroed();
                             mi.cbSize = size_of::<MONITORINFO>() as u32;
                             if GetMonitorInfoW(
@@ -377,25 +226,18 @@ pub fn start(p: Pet) -> Result<Running> {
                                 &mut mi,
                             ) != 0
                             {
-                                if p.chasing() {
-                                    let r = mi.rcMonitor;
-                                    if pt.x < r.left {
-                                        pt.x = x + 3
-                                    }
-                                    if pt.x + n > r.right {
-                                        pt.x = x - n - 3
-                                    }
-                                    if pt.y < r.top {
-                                        pt.y = y + 3
-                                    }
-                                    if pt.y + n > r.bottom {
-                                        pt.y = y - n - 3
-                                    }
-                                } else if pt.x + n > mi.rcMonitor.right {
-                                    pt.x = x - n - d
+                                let r = mi.rcMonitor;
+                                if pt.x < r.left {
+                                    pt.x = x + 3
                                 }
-                                if !p.chasing() && pt.y + n > mi.rcMonitor.bottom {
-                                    pt.y = y - n - d
+                                if pt.x + n > r.right {
+                                    pt.x = x - n - 3
+                                }
+                                if pt.y < r.top {
+                                    pt.y = y + 3
+                                }
+                                if pt.y + n > r.bottom {
+                                    pt.y = y - n - 3
                                 }
                             }
                             let key = (pt.x, pt.y, index);
@@ -430,7 +272,7 @@ pub fn start(p: Pet) -> Result<Running> {
                         } else if !active && visible {
                             ShowWindow(hwnd, SW_HIDE);
                             visible = false;
-                            travel.last = None;
+
                             chase = Default::default();
                             prev = None;
                         }
@@ -439,7 +281,7 @@ pub fn start(p: Pet) -> Result<Running> {
                                 if active
                                     && (stage.is_some()
                                         || moved
-                                        || p.chasing() && drawn.is_some_and(|(_, _, i)| i < 48))
+                                        || drawn.is_some_and(|(_, _, i)| i < 48))
                                 {
                                     12
                                 } else {
@@ -477,21 +319,9 @@ pub fn start(p: Pet) -> Result<Running> {
 mod tests {
     use super::*;
     #[test]
-    fn travel() {
-        let mut t = Travel::default();
-        assert_eq!(t.frame(0, 0, 100), 0);
-        let a = t.frame(40, 0, 100);
-        assert!(a > 0);
-        assert_eq!(t.frame(40, 0, 100), a);
-        assert_eq!(t.frame(0, 0, 100), 0);
-    }
-    #[test]
     fn animations() -> Result<()> {
         for kind in 0..3 {
-            let p = Pet {
-                kind,
-                ..Default::default()
-            };
+            let p = Pet::preset(kind);
             let clip = p.clip(64, true)?;
             assert_ne!(clip.frames[0], clip.frames[4]);
             let b = clip.encode();
@@ -510,24 +340,6 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(450));
         Ok(())
     }
-}
-
-#[test]
-#[ignore = "Write standalone animated cursors"]
-fn export_playful() -> Result<()> {
-    std::fs::create_dir_all("assets/Playful")?;
-    for (kind, name) in ["Yarn", "Bunny", "Star"].iter().enumerate() {
-        let p = Pet {
-            kind,
-            fur: [[255, 205, 147], [255, 245, 251], [213, 155, 111]][kind],
-            toy: [[236, 99, 150], [103, 177, 236], [165, 124, 224]][kind],
-            ..Pet::default()
-        };
-        let path = std::path::PathBuf::from(format!("assets/Playful/{name}.ani"));
-        std::fs::write(&path, p.clip(64, true)?.encode())?;
-        crate::system::validate(&path)?;
-    }
-    Ok(())
 }
 
 #[derive(Default)]
@@ -553,15 +365,6 @@ impl Press {
         }
     }
 }
-pub fn toy_frame(index: usize, stage: Option<usize>, idle: f32) -> usize {
-    if let Some(s) = stage {
-        N + s
-    } else if idle > 2.8 {
-        N + 3 + (idle * 2.) as usize % 2
-    } else {
-        index
-    }
-}
 #[cfg(test)]
 mod reaction {
     use super::*;
@@ -576,21 +379,6 @@ mod reaction {
         let mut c = crate::chase::Chase::default();
         let p = Pet::preset(34);
         assert!((52..76).contains(&c.strike((32., 48.), &p, 1).2));
-        assert!(toy_frame(0, None, 3.0) >= 27);
-        assert_eq!(toy_frame(0, Some(1), 5.), 25);
-        for i in 0..=34 {
-            for kind in 0..3 {
-                let p = Pet {
-                    toys: true,
-                    kind,
-                    ..Pet::preset(i)
-                };
-                let clip = p.clip(48, false)?;
-                assert_eq!(clip.frames.len(), 29);
-                assert_ne!(clip.frames[24], clip.frames[25]);
-                assert_ne!(clip.frames[25], clip.frames[27]);
-            }
-        }
         Ok(())
     }
 }
@@ -615,10 +403,9 @@ fn live_dot() -> Result<()> {
     let original = hotspot(IDC_ARROW)?;
     let old_text = hotspot(IDC_IBEAM)?;
     let old_hand = hotspot(IDC_HAND)?;
-    for (toys, target) in [(false, 0), (false, 1), (false, 2), (false, 3), (true, 0)] {
+    for target in 0..4 {
         let mut pet = Pet {
             target,
-            toys,
             ..Pet::preset(34)
         };
         if target == 1 {
@@ -647,7 +434,7 @@ fn live_dot() -> Result<()> {
             GetCursorPos(&mut pos);
             ensure!(GetWindowRect(w, &mut r) != 0);
             println!(
-                "target={target} toys={toys} visible={} pet {},{} cursor {},{}",
+                "target={target} visible={} pet {},{} cursor {},{}",
                 IsWindowVisible(w),
                 r.left,
                 r.top,

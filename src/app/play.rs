@@ -13,8 +13,6 @@ pub(super) struct Play {
     thumbs: Vec<TextureHandle>,
     tab: usize,
     press: motion::Press,
-    toy_travel: motion::Travel,
-    last_moved: f64,
     markers: Vec<TextureHandle>,
     marker_colors: [[u8; 3]; 8],
 }
@@ -52,11 +50,24 @@ fn palette(u: &mut Ui, label: &str, rgb: &mut [u8; 3]) {
             .into()
         };
         let mut mesh = Mesh::default();
-        for y in 0..=4 {
+        u.painter()
+            .rect_filled(r.expand(3.), 12., Color32::from_white_alpha(105));
+        for y in 0..=16 {
             for x in 0..=48 {
                 let fx = x as f32 / 48.;
-                let fy = y as f32 / 4.;
-                mesh.colored_vertex(r.min + vec2(fx * r.width(), fy * r.height()), tone(fx, fy));
+                let fy = y as f32 / 16.;
+                mesh.colored_vertex(
+                    r.min
+                        + vec2(
+                            {
+                                let dy = (fy - 0.5).abs() * r.height();
+                                let inset = 10. - (100. - (dy - 6.).max(0.).powi(2)).max(0.).sqrt();
+                                inset + fx * (r.width() - 2. * inset)
+                            },
+                            fy * r.height(),
+                        ),
+                    tone(fx, fy),
+                );
                 if x > 0 && y > 0 {
                     let k = (y * 49 + x) as u32;
                     mesh.add_triangle(k - 50, k - 49, k);
@@ -74,11 +85,44 @@ fn palette(u: &mut Ui, label: &str, rgb: &mut [u8; 3]) {
         }
         res.on_hover_cursor(CursorIcon::Crosshair);
     });
+    u.horizontal(|u| {
+        u.spacing_mut().item_spacing.x = 4.;
+        let d = ((u.available_width() - 44.) / 12.).clamp(10., 21.);
+        for hex in [
+            0xffc7cf, 0xff91b7, 0xf9bd93, 0xffe6a1, 0xbbe8bd, 0x93dede, 0x9fc6ff, 0xd1b7ff,
+            0xf4ddff, 0xffffff, 0x996c5b, 0x48364e,
+        ] {
+            let v = [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8];
+            let (r, res) = u.allocate_exact_size(Vec2::splat(d), Sense::click());
+            if res.clicked() {
+                *rgb = v;
+            }
+            u.painter()
+                .circle_filled(r.center(), d / 2., Color32::from_rgb(v[0], v[1], v[2]));
+            u.painter().circle_stroke(
+                r.center(),
+                d / 2.,
+                Stroke::new(
+                    if *rgb == v || res.hovered() {
+                        2.
+                    } else {
+                        0.5_f32
+                    },
+                    Color32::from_black_alpha(65),
+                ),
+            );
+        }
+    });
 }
 impl App {
     fn enable_pet(&mut self) -> Result<()> {
         let p = self.cfg.pet.clone();
         self.stop_pet();
+        system::apply(
+            chase::name(p.animal.unwrap_or(34)),
+            &crate::target::scheme(&p, true)?,
+        )?;
+        self.sys = system::status();
         self.play.run = Some(motion::start(p.clone())?);
         self.play.active = Some(p);
         self.cfg.live = true;
@@ -103,41 +147,28 @@ impl App {
         let now = c.input(|i| i.time);
         let mut pick = None;
         let mut enable = false;
-        let p = &mut self.cfg.pet;
         let mut restore = false;
         u.horizontal_wrapped(|u| {
-            if u.selectable_label(p.chasing(), &l[104]).clicked() {
-                p.toys = false
-            }
-            for i in 0..3 {
-                if u.selectable_label(p.toys && p.kind == i, &l[91 + i])
-                    .clicked()
-                {
-                    p.toys = true;
-                    p.kind = i;
-                }
-            }
             if u.button(&l[118]).clicked() {
                 restore = true;
             }
+            if self.tray.is_some() && u.button(&l[36]).clicked() {
+                c.send_viewport_cmd(ViewportCommand::Visible(false));
+            }
             if let Some(active) = &self.play.active {
                 let name = chase::name(active.animal.unwrap_or(34));
-                let action = if active.chasing() {
-                    104
-                } else {
-                    91 + active.kind
-                };
-                u.label(format!("{} · {} · {}", l[106], name, l[action]));
+                u.label(format!("{} · {} · {}", l[106], name, l[104]));
             }
         });
         if restore {
             self.stop_pet();
             system::defaults()?;
+            self.sys = system::status();
             self.note(&c, l[119].clone());
             return Ok(());
         }
         let p = &mut self.cfg.pet;
-        let chase_mode = p.chasing();
+
         let title = chase::name(p.animal.unwrap_or(34)).to_owned();
         card(u)
             .show(u, |u| -> Result<()> {
@@ -148,7 +179,7 @@ impl App {
                         u.heading(&title);
                     });
                     u.spacing_mut().item_spacing.y = 6.;
-                    if chase_mode {
+                    {
                         u.horizontal_wrapped(|u| -> Result<()> {
                             u.spacing_mut().item_spacing.x = 4.;
                             for idx in 0..8 {
@@ -191,8 +222,6 @@ impl App {
                             self.play.marker_colors[p.target] = t.color;
                         }
                         u.add(Slider::new(&mut t.size, 8..=40).suffix(" px").text(&l[120]));
-                    } else {
-                        palette(u, &l[95], &mut p.toy);
                     }
                     palette(u, &l[94], &mut p.fur);
                     u.add(
@@ -231,7 +260,7 @@ impl App {
                             .play
                             .cached
                             .as_ref()
-                            .is_none_or(|v| v.animal != key.animal || v.toys != key.toys)
+                            .is_none_or(|v| v.animal != key.animal)
                         {
                             self.play.runner = Default::default();
                         }
@@ -239,14 +268,10 @@ impl App {
                         self.play.cached = Some(key);
                     }
                     let (rect, res) = u.allocate_exact_size(
-                        vec2(u.available_width(), if chase_mode { 319. } else { 257. }),
+                        vec2(u.available_width(), 420.),
                         Sense::click_and_drag(),
                     );
-                    let bg = if chase_mode {
-                        Color32::from_rgb(201, 232, 231)
-                    } else {
-                        stripe([2, 4, 1][p.kind])
-                    };
+                    let bg = Color32::from_rgba_unmultiplied(171, 225, 222, 166);
                     u.painter().rect_filled(rect, 18., bg);
                     let painter = u.painter_at(rect);
                     for (x, y, s) in [
@@ -273,8 +298,12 @@ impl App {
                                 || i.pointer.any_pressed()
                         });
                     let stage = self.play.press.tick(pressed);
-                    if chase_mode {
-                        let t = (now as f32 % 8.).min(4.) * std::f32::consts::FRAC_PI_2;
+                    {
+                        let t = (if c.input(|i| i.pointer.primary_down()) {
+                            now as f32 % 4.
+                        } else {
+                            (now as f32 % 8.).min(4.)
+                        }) * std::f32::consts::FRAC_PI_2;
                         let target = res.hover_pos().unwrap_or(
                             rect.center() + vec2(t.sin() * rect.width() * 0.29, t.cos() * 42.),
                         );
@@ -321,53 +350,11 @@ impl App {
                         if res.hovered() {
                             c.set_cursor_icon(CursorIcon::None)
                         }
-                    } else {
-                        let cycle = now % 8.;
-                        let (idx, idle) = if let Some(pos) = res.hover_pos() {
-                            if c.input(|i| i.pointer.delta() != Vec2::ZERO) || stage.is_some() {
-                                self.play.last_moved = now
-                            }
-                            (
-                                self.play
-                                    .toy_travel
-                                    .frame(pos.x as i32, pos.y as i32, p.speed),
-                                (now - self.play.last_moved) as f32,
-                            )
-                        } else {
-                            self.play.last_moved = now;
-                            (
-                                (cycle.min(4.) * p.speed as f64 / 5.) as usize % 24,
-                                (cycle - 4.) as f32,
-                            )
-                        };
-                        let f = motion::toy_frame(idx, stage, idle);
-                        if self.play.frames.len() <= f {
-                            self.play.frames.resize(f + 1, self.happy.clone());
-                        }
-                        if self.play.frames[f].id() == self.happy.id() {
-                            let pic = if f >= 27 {
-                                chase::frame(p, 50 + f - 27, 144, false)?
-                            } else {
-                                p.toy_clip(144, false, Some(f))?.frames.remove(0)
-                            };
-                            self.play.frames[f] = texture(&c, &pic);
-                        }
-                        painter.image(
-                            self.play.frames[f].id(),
-                            Rect::from_center_size(
-                                rect.center(),
-                                Vec2::splat(
-                                    (p.size as f32 * 2.35)
-                                        .min(rect.width().min(rect.height()) - 24.),
-                                ),
-                            ),
-                            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                            Color32::WHITE,
-                        );
                     }
                     Ok(())
                 })?;
                 u.small(&l[107]);
+                u.small(&l[99]);
                 Ok(())
             })
             .inner?;
@@ -528,16 +515,14 @@ mod tests {
     fn keeps_animal_settings() {
         let mut cfg = Config::default();
         cfg.select_animal(2);
-        cfg.pet.toys = true;
-        cfg.pet.kind = 1;
+        cfg.pet.target = 1;
         cfg.pet.fur = [1, 2, 3];
         cfg.select_animal(34);
-        assert!(cfg.pet.chasing());
+        assert_eq!(cfg.pet.animal, Some(34));
         let mut restored: Config =
             serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
         restored.select_animal(2);
-        assert!(restored.pet.toys);
-        assert_eq!(restored.pet.kind, 1);
+        assert_eq!(restored.pet.target, 1);
         assert_eq!(restored.pet.fur, [1, 2, 3]);
     }
 }

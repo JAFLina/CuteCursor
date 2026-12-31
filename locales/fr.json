@@ -43,7 +43,7 @@
   "Annuler",
   "Vérifier les fichiers",
   "Enregistrer le modèle",
-  "Vérifier le fichier de mise à jour",
+  "Rechercher des mises à jour",
   "Quitter",
   "Ouvrir",
   "Opacité",
@@ -98,7 +98,7 @@
   "Vitesse",
   "Écart",
   "Bouger sur la zone",
-  "Suit la flèche tant que CuteCursor reste ouvert. Stoppe avec la souris.",
+  "Le modèle reste actif après la fermeture. Réduisez pour continuer la poursuite.",
   "Activer",
   "Arrêter",
   "En boucle",
@@ -120,5 +120,7 @@
   "Curseurs Windows",
   "Curseurs rétablis",
   "Taille cible",
-  "Appliquer les 17"
+  "Appliquer les 17",
+  "Mettre à jour",
+  "Mise à jour installée. Redémarrez CuteCursor."
 ]

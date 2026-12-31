@@ -43,7 +43,7 @@
   "Deshacer",
   "Verificar archivos",
   "Guardar esquema",
-  "Verificar archivo de actualización",
+  "Buscar actualizaciones",
   "Salir",
   "Abrir",
   "Opacidad",
@@ -98,7 +98,7 @@
   "Velocidad",
   "Margen",
   "Mover sobre la vista previa",
-  "Sigue la flecha mientras CuteCursor esté abierto. Se detiene con el ratón.",
+  "El esquema se conserva al salir. Minimiza para seguir jugando.",
   "Activar",
   "Detener",
   "En bucle",
@@ -120,5 +120,7 @@
   "Restaurar Windows",
   "Restaurado",
   "Tamaño objetivo",
-  "Aplicar los 17"
+  "Aplicar los 17",
+  "Actualizar",
+  "Actualización instalada. Reinicia CuteCursor."
 ]
