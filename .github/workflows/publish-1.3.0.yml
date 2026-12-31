@@ -1,0 +1,39 @@
+name: Publish CuteCursor 1.3.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-1.3.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify the tested Windows builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/cb11d9be555d48f61ea123073774f8e326d3fcb3' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/3bf50f3292a78d07859711da83a2013d55641abd' > CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'CHECKSUMS'
+          175795a70f9dfc4aba07f0a39b2f0e337507f1ffefc18dd5ab418d1fadd2c86f  CuteCursor-Setup-x64.exe
+          ba55fa99f1d3a61905db5bb79c84c3de8972bc0cb1db216e64b33d3f809dcd4e  CuteCursor-Portable-x64.zip
+          ea18978028b99b2fd0db891ed854728e33c16f6d15ffa0f146baa1895ffcfa76  CuteCursor.exe
+          CHECKSUMS
+          sha256sum --check SHA256.txt
+          unzip -tq CuteCursor-Portable-x64.zip
+      - name: Publish the verified installer and portable edition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: JAFLina/CuteCursor
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/contents/CHANGELOG.md?ref=4e148ca3966031171e62f9a0fe7aed65dba88bad' | sed -n '1,7p' > notes.md
+          gh release create v1.3.0 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe SHA256.txt --latest --target 4e148ca3966031171e62f9a0fe7aed65dba88bad --title 'CuteCursor 1.3.0 · Лапки и палитры 🐾' --notes-file notes.md
+          gh release view v1.3.0 --json url,assets
