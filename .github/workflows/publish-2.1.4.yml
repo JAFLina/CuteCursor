@@ -1,0 +1,57 @@
+name: Publish CuteCursor 2.1.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.4.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/026e2f2873d01f1614de1e50424e01118fefc401' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/89fda5d05b44e06d4f3ec84c406fd67e0798986b' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/b9d916eb5b4b0354cc970547df7d43690723ccb5' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          dc07465771504ebc58680614d096f12a87b43c2f330986ae0d65d177f1cd5047  CuteCursor-Memes.zip
+          42123d9e02d35465a841e1836a8add7d8edd6207625da3dd87c694af9702ed78  CuteCursor-Portable-x64.zip
+          8e165ebcfa9c99129fdc82b146616af86a4bca6ada361f3139199e94adca4953  CuteCursor-Setup-x64.exe
+          eb1363b41dc7d9981923b74c60951f8ecfeaa8a5b95039c020c4d81e69a0e030  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Мемные курсоры и трей
+          
+          В «Галерея → Мемы» выберите одну из 17 тем и нажмите «Применить». Если тема была установлена раньше, примените её ещё раз. Сам зверёк станет указателем без отдельной точки. На обычном указателе и ссылках удерживайте левую или правую кнопку, чтобы увидеть реакцию. Отпустите кнопку, и зверёк вернётся в спокойную позу. Попробовать можно прямо в светлом или тёмном поле предпросмотра.
+          
+          Для реакций оставьте CuteCursor в трее. Левый клик по значку открывает окно, правый показывает меню. После полного выхода остаётся спокойный курсор. Включите автозапуск в настройках, если хотите видеть реакции сразу после входа в Windows.
+          
+          Отдельный архив «Мемы» содержит автономные CUR и ANI. В нём анимации циклические.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.4/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.4/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.1.4/docs/dancers.gif)
+          NOTES
+          gh release create v2.1.4 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target 294e1f7294e0ec6c12df992a738a36b9e5884055 --latest --title 'CuteCursor 2.1.4 · Мемные курсоры по нажатию и исправление трея 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.1.4
+          mkdir check
+          gh release download v2.1.4 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
