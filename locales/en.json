@@ -192,5 +192,20 @@
   "Expand preview",
   "Shrink preview",
   "Separate head color",
-  "Head"
+  "Head",
+  "Pet as pointer",
+  "No target or trail. Set button actions under Motion.",
+  "Click sound for all cursors",
+  "Off",
+  "Bubble",
+  "Click",
+  "Drop",
+  "Chime",
+  "Tap",
+  "Am",
+  "Minimize to tray on close?",
+  "Your pet and sounds will stay active. Exit from the tray menu.",
+  "Yes, use tray",
+  "No, exit",
+  "Cancel"
 ]

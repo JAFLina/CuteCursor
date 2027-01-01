@@ -34,6 +34,10 @@ fn locale(i: usize) -> Vec<String> {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Config {
     #[serde(default)]
+    tray_decided: bool,
+    #[serde(default)]
+    sound: usize,
+    #[serde(default)]
     bindings: Vec<crate::click::Binding>,
     #[serde(default)]
     click_reactions: bool,
@@ -58,6 +62,22 @@ struct Config {
     fav: HashSet<String>,
     history: VecDeque<String>,
 }
+fn sound_controls(u: &mut Ui, l: &[String], sound: &mut usize) {
+    u.horizontal_wrapped(|u| {
+        u.label(&l[196]);
+        let old = *sound;
+        ComboBox::from_id_salt("click_sound")
+            .selected_text(&l[197 + *sound])
+            .show_ui(u, |u| {
+                for i in 0..=6 {
+                    u.selectable_value(sound, i, &l[197 + i]);
+                }
+            });
+        if *sound != 0 && (old != *sound || u.small_button(&l[168]).clicked()) {
+            crate::motion::pop(*sound);
+        }
+    });
+}
 fn check_by_default() -> bool {
     true
 }
@@ -65,6 +85,8 @@ impl Default for Config {
     fn default() -> Self {
         let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 1023;
         Self {
+            tray_decided: false,
+            sound: 0,
             bindings: vec![],
             click_reactions: true,
             check_updates: true,
@@ -124,6 +146,8 @@ pub struct App {
     faces: Vec<Option<TextureHandle>>,
     watch: Option<crate::click::Watch>,
     press_start: Option<f64>,
+    ask_close: bool,
+    exiting: bool,
     hide: bool,
     checked: bool,
     happy: Option<TextureHandle>,
@@ -171,6 +195,8 @@ impl App {
             }
             cfg.click_reactions = true;
         }
+        cfg.tray_decided |= cfg.tray;
+        cfg.sound = cfg.sound.min(6);
         cfg.lang = cfg.lang.min(4);
         cfg.size = cfg.size.clamp(24, 128);
         let mut db: Vec<_> = (0..art::NAMES.len()).map(Theme::builtin).collect();
@@ -236,7 +262,7 @@ impl App {
         let l = locale(cfg.lang);
         let tray = Tray::start(ctx.clone(), [l[46].clone(), l[9].clone(), l[45].clone()]);
         Ok(Self {
-            watch: crate::click::Watch::start(&cfg.bindings),
+            watch: crate::click::Watch::start(&cfg.bindings, cfg.sound),
             play,
             styled: None,
             pending: false,
@@ -248,6 +274,8 @@ impl App {
             db,
             faces,
             happy: None,
+            ask_close: false,
+            exiting: false,
             hide: false,
             press_start: None,
             checked: false,
@@ -423,7 +451,6 @@ impl App {
     fn event(&mut self, c: &Context, e: Event, l: &[String]) -> Result<String> {
         match e {
             Event::Applied(s, bindings) => {
-                self.watch = crate::click::Watch::start(&bindings);
                 self.cfg.bindings = bindings;
                 self.cfg.history.retain(|a| a != &s);
                 self.cfg.history.push_front(s.clone());
@@ -962,6 +989,7 @@ impl App {
             .show(u, |u| -> Result<()> {
                 u.set_width(u.available_width());
                 u.heading(&l[68]);
+                sound_controls(u, l, &mut self.cfg.sound);
                 toggle(u, &mut self.cfg.check_updates, &l[174]);
                 if toggle(u, &mut self.auto, &l[35])
                     && let Err(e) = system::startup(self.auto)
@@ -970,7 +998,9 @@ impl App {
                     return Err(e);
                 }
                 if self.tray.is_some() {
-                    toggle(u, &mut self.cfg.tray, &l[36]);
+                    if toggle(u, &mut self.cfg.tray, &l[36]) {
+                        self.cfg.tray_decided = true;
+                    }
                     toggle(u, &mut self.cfg.notes, &l[61]);
                 } else {
                     u.label(&l[65]);
@@ -1211,11 +1241,25 @@ impl eframe::App for App {
                 }
                 Ok(2) => self.random(c),
                 Ok(3) => {
+                    self.exiting = true;
                     self.hide = false;
                     c.send_viewport_cmd(ViewportCommand::Close);
                     c.request_repaint();
                 }
                 _ => {}
+            }
+        }
+        if c.input(|i| i.viewport().close_requested())
+            && !self.exiting
+            && !self.hide
+            && self.tray.is_some()
+            && self.rx.is_none()
+        {
+            if self.cfg.tray {
+                self.hide = true;
+            } else if !self.cfg.tray_decided {
+                self.ask_close = true;
+                c.send_viewport_cmd(ViewportCommand::CancelClose);
             }
         }
         if self.rx.is_some() && c.input(|i| i.viewport().close_requested()) {
@@ -1359,6 +1403,33 @@ impl eframe::App for App {
             self.note(c, format!("{e:#}"))
         }
         self.update_prompt(c, l);
+        if self.ask_close {
+            Modal::new(Id::new("first_close")).show(c, |u| {
+                u.set_width(390.);
+                u.heading(&l[204]);
+                u.label(&l[205]);
+                u.horizontal_wrapped(|u| {
+                    for (i, label) in l[206..209].iter().enumerate() {
+                        if u.button(label).clicked() {
+                            self.ask_close = false;
+                            if i != 2 {
+                                self.cfg.tray_decided = true;
+                                self.cfg.tray = i == 0;
+                                self.hide = self.cfg.tray;
+                                self.exiting = !self.hide;
+                                if self.exiting {
+                                    c.send_viewport_cmd(ViewportCommand::Close);
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        }
+        if before.sound != self.cfg.sound || before.bindings != self.cfg.bindings {
+            self.watch = None;
+            self.watch = crate::click::Watch::start(&self.cfg.bindings, self.cfg.sound);
+        }
         self.cfg.active_pet = self.play.active.clone();
         if before != self.cfg {
             self.pending = true
@@ -1405,6 +1476,10 @@ impl eframe::App for App {
             let step = self.smoke / 24;
             if self.smoke.is_multiple_of(24) {
                 self.page = step.min(7);
+                if step == 14 {
+                    self.offer = false;
+                    self.ask_close = true;
+                }
                 if step == 13 {
                     self.update_available = Some(semver::Version::new(2, 1, 1));
                     self.offer = true;
@@ -1422,6 +1497,7 @@ impl eframe::App for App {
                     };
                     self.play.details = if step == 10 { 1 } else { 0 };
                     self.cfg.pet.look.name = "Моти".into();
+                    self.cfg.pet.look.direct = step == 12;
                     self.cfg.pet.look.gait = if step == 11 { 2 } else { 0 };
                     self.cfg.pet.look.accessory = 1;
                     self.cfg.pet.look.scarf = true;
@@ -1462,7 +1538,8 @@ impl eframe::App for App {
             });
             self.smoke += 1;
             c.request_repaint();
-            if self.smoke > 336 {
+            if self.smoke > 360 {
+                self.exiting = true;
                 c.send_viewport_cmd(ViewportCommand::Close)
             }
         }
@@ -1494,7 +1571,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 194);
+            assert_eq!(l.len(), 209);
             assert!(!l.iter().any(String::is_empty))
         }
     }

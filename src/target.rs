@@ -102,6 +102,9 @@ impl Drop for LiveScheme {
 }
 pub fn role(p: &Pet, r: usize, permanent: bool) -> Result<Clip> {
     ensure!(p.valid() && r < 17);
+    if p.look.direct && matches!(r, 0 | 14) {
+        return direct_clip(p, 0);
+    }
     if permanent && r == 0 {
         return p.clip(p.size, true);
     }
@@ -167,6 +170,71 @@ fn all_roles() -> Result<()> {
             assert_eq!(decoded.hot, c.hot);
             assert!(seen.insert(b));
         }
+    }
+    Ok(())
+}
+pub fn direct_id(action: usize, frame: usize) -> usize {
+    match action {
+        1 => 52 + [1, 2, 0][frame % 3],
+        2 => 12 + frame % 6,
+        3 => 50 + frame % 2,
+        4..=9 => 76 + (action - 4) * 12 + ([0, 2, 2, 6, 3, 10][action - 4] + frame) % 12,
+        _ => 48,
+    }
+}
+pub fn direct_clip(p: &Pet, action: usize) -> Result<Clip> {
+    let count = match action {
+        1 => 3,
+        2 => 6,
+        3 => 2,
+        4..=9 => 12,
+        _ => 1,
+    };
+    let frames = (0..count)
+        .map(|k| crate::chase::frame(p, direct_id(action, k), p.size, false))
+        .collect::<Result<_>>()?;
+    Ok(Clip {
+        frames,
+        hot: [p.size / 2; 2],
+        ticks: vec![(500 / p.speed).max(1); count],
+    })
+}
+pub fn direct_bindings(p: &Pet) -> Result<Vec<crate::click::Binding>> {
+    let path = |action| -> Result<_> {
+        let file = library::install(&direct_clip(p, action)?)?;
+        system::validate(&file)?;
+        Ok(file)
+    };
+    let idle = path(0)?;
+    let pressed = path(p.look.left)?;
+    let right = path(p.look.right)?;
+    Ok([0, 14]
+        .map(|role| crate::click::Binding {
+            role,
+            idle: idle.clone(),
+            pressed: pressed.clone(),
+            right: Some(right.clone()),
+        })
+        .into())
+}
+#[test]
+fn pet_pointer_buttons() -> Result<()> {
+    let mut pet = Pet::preset(34);
+    pet.look.direct = true;
+    pet.look.left = 8;
+    pet.look.right = 6;
+    let idle = role(&pet, 0, true)?;
+    assert_eq!(
+        idle.frames[0],
+        crate::chase::frame(&pet, 48, pet.size, false)?
+    );
+    assert_eq!(role(&pet, 14, true)?.encode(), idle.encode());
+    let left = direct_clip(&pet, pet.look.left)?;
+    let right = direct_clip(&pet, pet.look.right)?;
+    assert_ne!(left.encode(), right.encode());
+    for i in 0..10 {
+        let clip = direct_clip(&pet, i)?;
+        assert_eq!(crate::codec::parse(&clip.encode())?.hot, idle.hot);
     }
     Ok(())
 }

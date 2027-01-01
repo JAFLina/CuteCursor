@@ -8,6 +8,8 @@ pub struct Binding {
     pub role: usize,
     pub idle: PathBuf,
     pub pressed: PathBuf,
+    #[serde(default)]
+    pub right: Option<PathBuf>,
 }
 impl Binding {
     fn current(&self) -> bool {
@@ -15,10 +17,18 @@ impl Binding {
             && [&self.idle, &self.pressed]
                 .iter()
                 .all(|p| p.parent().is_some_and(|d| d == system::root()) && p.is_file())
+            && self
+                .right
+                .as_ref()
+                .is_none_or(|p| p.parent().is_some_and(|d| d == system::root()) && p.is_file())
             && system::matches_cursor(self.role, &self.idle)
     }
-    fn set(&self, down: bool) -> bool {
-        let path = if down { &self.pressed } else { &self.idle };
+    fn set(&self, button: u8) -> bool {
+        let path = match button {
+            1 => &self.pressed,
+            2 => self.right.as_ref().unwrap_or(&self.pressed),
+            _ => &self.idle,
+        };
         let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
             let h = LoadImageW(
@@ -35,36 +45,47 @@ impl Binding {
     }
 }
 pub struct Watch(mpsc::Sender<()>, Option<thread::JoinHandle<()>>);
+pub fn listen(mut roles: Vec<Binding>, sound: usize, rx: mpsc::Receiver<()>) {
+    let mut held = 0;
+    loop {
+        let stop = !matches!(
+            rx.recv_timeout(Duration::from_millis(12)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        let buttons = if stop {
+            0
+        } else {
+            unsafe { u8::from(GetAsyncKeyState(1) < 0) | (u8::from(GetAsyncKeyState(2) < 0) << 1) }
+        };
+        if buttons != held {
+            if sound != 0 && buttons & !held != 0 {
+                crate::motion::pop(sound);
+            }
+            let button = |bits: u8| if bits & 1 != 0 { 1 } else { bits };
+            if button(held) != button(buttons) {
+                roles.retain(Binding::current);
+                for binding in &roles {
+                    if !binding.set(button(buttons)) && buttons == 0 {
+                        let _ = system::reload(0);
+                        break;
+                    }
+                }
+            }
+            held = buttons;
+        }
+        if stop {
+            break;
+        }
+    }
+}
 impl Watch {
-    pub fn start(bindings: &[Binding]) -> Option<Self> {
-        let mut roles: Vec<_> = bindings.iter().filter(|b| b.current()).cloned().collect();
-        if roles.is_empty() {
+    pub fn start(bindings: &[Binding], sound: usize) -> Option<Self> {
+        let roles: Vec<_> = bindings.iter().filter(|b| b.current()).cloned().collect();
+        if roles.is_empty() && sound == 0 {
             return None;
         }
         let (tx, rx) = mpsc::channel();
-        let worker = thread::spawn(move || {
-            let mut held = false;
-            loop {
-                let stop = rx.recv_timeout(Duration::from_millis(12)).is_ok();
-                let down = !stop && unsafe { GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0 };
-                if held != down {
-                    roles.retain(Binding::current);
-                    if roles.is_empty() {
-                        break;
-                    }
-                    for binding in &roles {
-                        if !binding.set(down) && !down {
-                            let _ = system::reload(0);
-                            break;
-                        }
-                    }
-                    held = down;
-                }
-                if stop {
-                    break;
-                }
-            }
-        });
+        let worker = thread::spawn(move || listen(roles, sound, rx));
         Some(Self(tx, Some(worker)))
     }
 }
@@ -91,12 +112,13 @@ fn native_reaction() -> anyhow::Result<()> {
         let theme = crate::library::Theme::builtin(i);
         for role in [0, 14] {
             let b = Binding {
+                right: None,
                 role,
                 idle: crate::library::install(&theme.reaction(48, false)?)?,
                 pressed: crate::library::install(&theme.reaction(48, true)?)?,
             };
-            assert!(b.set(true));
-            assert!(b.set(false));
+            assert!(b.set(1));
+            assert!(b.set(0));
         }
     }
     Ok(())

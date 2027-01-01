@@ -168,6 +168,7 @@ impl Theme {
                     let pressed = install(&self.reaction(n, true)?)?;
                     system::validate(&pressed)?;
                     reactions.push(crate::click::Binding {
+                        right: None,
                         role: i,
                         idle: idle.clone(),
                         pressed,

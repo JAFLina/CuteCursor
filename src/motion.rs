@@ -67,6 +67,7 @@ impl Pet {
             && self.speed == other.speed
             && self.target == other.target
             && self.targets[self.target] == other.targets[other.target]
+            && a.direct == b.direct
             && a.emotions == b.emotions
             && a.gait == b.gait
             && a.accessory == b.accessory
@@ -167,6 +168,17 @@ fn bounded_frames() -> Result<()> {
     Ok(())
 }
 pub fn start(p: Pet) -> Result<Running> {
+    if p.look.direct {
+        let roles = crate::target::direct_bindings(&p)?;
+        let (stop, rx) = channel();
+        let thread = std::thread::spawn(move || crate::click::listen(roles, 0, rx));
+        return Ok(Running {
+            #[cfg(test)]
+            hwnd: 0,
+            stop,
+            thread: Some(thread),
+        });
+    }
     start_with(p, fullscreen)
 }
 fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Running> {
@@ -371,9 +383,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                         use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
                         let left = active && GetAsyncKeyState(1) < 0;
                         let right = active && GetAsyncKeyState(2) < 0;
-                        if (left || right) && !press.down && p.look.sound {
-                            pop();
-                        }
+
                         if left || right {
                             action = if left { p.look.left } else { p.look.right };
                         }
@@ -732,33 +742,78 @@ fn listed_game(list: &str) -> bool {
             .any(|name| name.trim().eq_ignore_ascii_case(exe))
     }
 }
-pub fn pop() {
+pub fn pop(kind: usize) -> bool {
     #[link(name = "winmm")]
     unsafe extern "system" {
         fn PlaySoundW(data: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
     }
-    static SOUND: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
-        let mut b = b"RIFF".to_vec();
-        b.extend(1964u32.to_le_bytes());
-        b.extend(b"WAVEfmt ");
-        for v in [16u32, 65537, 16000, 32000, 1048578] {
-            b.extend(v.to_le_bytes());
-        }
-        b.extend(b"data");
-        b.extend(1928u32.to_le_bytes());
-        let mut phase = 0f32;
-        for i in 0..964 {
-            let t = i as f32 / 964.;
-            phase += 0.12 + 0.38 * (1. - t).powi(3);
-            b.extend(((phase.sin() * 8500. * (1. - t).powi(4)) as i16).to_le_bytes());
-        }
-        b.as_chunks::<2>()
+    static SOUND: std::sync::LazyLock<[Vec<u16>; 5]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|k| {
+            let mut b = b"RIFF".to_vec();
+            b.extend(1964u32.to_le_bytes());
+            b.extend(b"WAVEfmt ");
+            for v in [16u32, 65537, 16000, 32000, 1048578] {
+                b.extend(v.to_le_bytes());
+            }
+            b.extend(b"data");
+            b.extend(1928u32.to_le_bytes());
+            let mut phase = 0f32;
+            for i in 0..964 {
+                let t = i as f32 / 964.;
+                let sample = match k {
+                    0 => {
+                        phase += 0.12 + 0.38 * (1. - t).powi(3);
+                        phase.sin() * (1. - t).powi(4)
+                    }
+                    1 => ((i as f32 * 12.9898).sin() * 43758.5).fract() * (1. - t).powi(22),
+                    2 => {
+                        phase += 0.22 + 0.8 * t;
+                        phase.sin() * (1. - t).powi(2)
+                    }
+                    3 => {
+                        ((i as f32 * 0.52).sin() + 0.4 * (i as f32 * 0.83).sin()) * (1. - t).powi(2)
+                    }
+                    _ => {
+                        phase += 0.065 + 0.26 * (-t * 30.).exp();
+                        phase.sin() * (1. - t).powi(6)
+                    }
+                };
+                b.extend(((sample * 8500.) as i16).to_le_bytes());
+            }
+            b.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .collect()
+        })
+    });
+    static AM: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
+        include_bytes!("../assets/am.wav")
+            .as_chunks::<2>()
             .0
             .iter()
-            .map(|p| u16::from_le_bytes([p[0], p[1]]))
+            .map(|p| u16::from_le_bytes(*p))
             .collect()
     });
-    unsafe {
-        PlaySoundW(SOUND.as_ptr(), std::ptr::null_mut(), 1 | 2 | 4);
+    let Some(data) = (if kind == 6 {
+        Some(&*AM)
+    } else {
+        kind.checked_sub(1).and_then(|i| SOUND.get(i))
+    }) else {
+        return false;
+    };
+    unsafe { PlaySoundW(data.as_ptr(), std::ptr::null_mut(), 1 | 2 | 4) != 0 }
+}
+#[test]
+#[ignore = "Plays the six click sounds once"]
+fn play_clicks() {
+    assert!(!pop(0));
+    for i in 1..=6 {
+        assert!(pop(i), "sound {i}");
+        std::thread::sleep(std::time::Duration::from_millis(if i == 6 {
+            500
+        } else {
+            180
+        }));
     }
 }
