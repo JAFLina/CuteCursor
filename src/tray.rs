@@ -16,11 +16,15 @@ fn fill(out: &mut [u16], s: &str) {
 }
 pub struct Tray {
     hwnd: isize,
+    context: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
     pub rx: Receiver<usize>,
     tx: Sender<String>,
 }
 impl Tray {
     pub fn start(ctx: Context, labels: [String; 3]) -> Option<Self> {
+        let context = std::sync::Arc::new(std::sync::Mutex::new(Some(ctx)));
+        let current = context.clone();
+        let owner = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
         let (send, rx) = channel();
         let (tx, recv) = channel::<String>();
         let (ready, wait) = channel();
@@ -109,10 +113,14 @@ impl Tray {
                     };
                     if id > 0 {
                         let _ = send.send(id);
-                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                        ctx.send_viewport_cmd(ViewportCommand::Focus);
-                        ctx.request_repaint();
+                        if let Some(ctx) = current.lock().unwrap().clone() {
+                            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                            ctx.send_viewport_cmd(ViewportCommand::Focus);
+                            ctx.request_repaint();
+                        } else {
+                            PostThreadMessageW(owner, WM_NULL, 0, 0);
+                        }
                     }
                 } else {
                     TranslateMessage(&m);
@@ -124,7 +132,46 @@ impl Tray {
             DestroyWindow(w);
         });
         let hwnd = wait.recv().ok()?;
-        Some(Self { hwnd, rx, tx })
+        Some(Self {
+            hwnd,
+            rx,
+            tx,
+            context,
+        })
+    }
+    // Winit posts a deferred destroy message to the UI thread after run_app_on_demand.
+    // Keep dispatching it and other Windows messages while the renderer is gone.
+    pub fn wait_after_window(&self) -> Option<usize> {
+        unsafe {
+            let mut msg: MSG = zeroed();
+            loop {
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_QUIT {
+                        return None;
+                    }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                match self.rx.try_recv() {
+                    Ok(id) => return Some(id),
+                    Err(TryRecvError::Disconnected) => return None,
+                    Err(TryRecvError::Empty) => {}
+                }
+                if MsgWaitForMultipleObjectsEx(
+                    0,
+                    std::ptr::null(),
+                    1500,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                ) == WAIT_FAILED
+                {
+                    return self.rx.recv().ok();
+                }
+            }
+        }
+    }
+    pub fn attach(&self, ctx: Option<Context>) {
+        *self.context.lock().unwrap() = ctx;
     }
     pub fn notifier(&self) -> impl Fn(String) + Send + 'static + use<> {
         let tx = self.tx.clone();

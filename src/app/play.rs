@@ -8,9 +8,9 @@ pub(super) struct Play {
     pub run: Option<Running>,
     pub active: Option<Pet>,
     cached: Option<Pet>,
-    frames: Vec<TextureHandle>,
+    frames: VecDeque<(usize, TextureHandle)>,
     runner: chase::Chase,
-    thumbs: Vec<TextureHandle>,
+    thumbs: Vec<Option<TextureHandle>>,
     tab: usize,
     pub(super) section: usize,
     pub(super) details: usize,
@@ -130,6 +130,34 @@ fn palette(u: &mut Ui, label: &str, rgb: &mut [u8; 3]) {
         }
     });
 }
+impl Play {
+    fn frame_texture(&mut self, c: &Context, p: &Pet, id: usize) -> Result<TextureId> {
+        let tex = if let Some((_, tex)) = self.frames.iter().find(|(k, _)| *k == id) {
+            tex.id()
+        } else {
+            let tex = texture(c, &chase::frame(p, id, 144, false)?);
+            let handle = tex.id();
+            if self.frames.len() >= 12 {
+                self.frames.pop_front();
+            }
+            self.frames.push_back((id, tex));
+            handle
+        };
+
+        Ok(tex)
+    }
+
+    pub(super) fn release_textures(&mut self) {
+        self.frames.clear();
+        self.thumbs.clear();
+        self.markers.clear();
+        self.sprite = None;
+        self.cached = None;
+        self.demo = None;
+        self.last_change = 0.;
+        self.trail = Default::default();
+    }
+}
 impl App {
     fn enable_pet(&mut self) -> Result<()> {
         let p = self.cfg.pet.clone();
@@ -172,7 +200,7 @@ impl App {
                 restore = true;
             }
             if self.tray.is_some() && u.button(&l[36]).clicked() {
-                c.send_viewport_cmd(ViewportCommand::Visible(false));
+                self.hide = true;
             }
             if let Some(active) = &self.play.active {
                 let name = chase::name(active.animal.unwrap_or(34));
@@ -542,17 +570,9 @@ impl App {
                         }
                         let sz = scaled.size as f32;
                         let center = inside(arena, pos2(x, y), sz);
-                        if self.play.frames.len() <= id {
-                            self.play.frames.resize(id + 1, self.happy.clone())
-                        }
-                        if self.play.frames[id].id() == self.happy.id() {
-                            self.play.frames[id] = texture(
-                                &c,
-                                &chase::frame(self.play.cached.as_ref().unwrap(), id, 144, false)?,
-                            );
-                        }
+                        let tex = self.play.frame_texture(&c, p, id)?;
                         painter.image(
-                            self.play.frames[id].id(),
+                            tex,
                             Rect::from_center_size(center, Vec2::splat(sz)),
                             Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                             Color32::WHITE,
@@ -594,18 +614,7 @@ impl App {
                 self.play.tab == 0 || self.play.tab == art::group(if i == 34 { 8 } else { i }) + 1
             })
             .collect();
-            if self.play.thumbs.is_empty() {
-                for i in 0..=chase::BUNNY {
-                    let pet = Pet {
-                        animal: Some(i),
-                        fur: chase::fur(i),
-                        ..Pet::default()
-                    };
-                    self.play
-                        .thumbs
-                        .push(texture(&c, &chase::frame(&pet, 48, 96, false)?));
-                }
-            }
+            self.play.thumbs.resize(chase::BUNNY + 1, None);
             let n = (u.available_width() / 121.).floor().max(3.) as usize;
             let width = (u.available_width() - 10. * (n - 1) as f32) / n as f32;
             ScrollArea::vertical()
@@ -617,6 +626,18 @@ impl App {
                             for &i in row {
                                 let (r, b) =
                                     u.allocate_exact_size(vec2(width, 97.), Sense::click());
+                                if !u.is_rect_visible(r) {
+                                    continue;
+                                }
+                                if self.play.thumbs[i].is_none() {
+                                    self.play.thumbs[i] =
+                                        chase::frame(&Pet::preset(i), 48, 80, false)
+                                            .ok()
+                                            .map(|img| texture(&c, &img));
+                                }
+                                let Some(thumb) = self.play.thumbs[i].as_ref() else {
+                                    continue;
+                                };
                                 let selected = p.animal == Some(i);
                                 let k = c.animate_bool(b.id, b.hovered());
                                 let painter = u.painter();
@@ -634,7 +655,7 @@ impl App {
                                     );
                                 }
                                 painter.image(
-                                    self.play.thumbs[i].id(),
+                                    thumb.id(),
                                     Rect::from_center_size(
                                         r.center() - vec2(0., 10.),
                                         Vec2::splat(64. + k * 6.),
@@ -731,6 +752,24 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_memory() -> Result<()> {
+        let ctx = Context::default();
+        let mut play = Play::default();
+        for i in 0..35 {
+            let mut pet = Pet::preset(i);
+            pet.look.accessory = i % 5;
+            pet.look.effect = i % 7;
+            for id in 0..18 {
+                play.frame_texture(&ctx, &pet, id)?;
+                assert!(play.frames.len() <= 12);
+            }
+            play.release_textures();
+            assert!(play.frames.is_empty());
+            let _ = ctx.run(RawInput::default(), |_| {});
+        }
+        Ok(())
+    }
     #[test]
     fn keeps_animal_settings() {
         let mut cfg = Config::default();

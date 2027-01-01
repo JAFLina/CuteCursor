@@ -17,6 +17,9 @@ pub struct Editor {
     tex: Option<(usize, TextureHandle)>,
 }
 impl Editor {
+    pub fn release_texture(&mut self) {
+        self.tex = None;
+    }
     pub fn load(&mut self, c: Clip) -> Result<()> {
         self.size = c.frames[0].width().max(c.frames[0].height()).clamp(8, 256);
         self.crop = [0; 4];

@@ -115,8 +115,10 @@ pub struct App {
     offer: bool,
     cfg: Config,
     db: Vec<Theme>,
-    faces: Vec<TextureHandle>,
-    happy: TextureHandle,
+    faces: Vec<Option<TextureHandle>>,
+    hide: bool,
+    checked: bool,
+    happy: Option<TextureHandle>,
     page: usize,
     group: usize,
     search: String,
@@ -124,7 +126,7 @@ pub struct App {
     pick: usize,
     role: usize,
     preview: bool,
-    cache: Option<(usize, usize, codec::Clip, Vec<TextureHandle>)>,
+    cache: Option<(usize, usize, codec::Clip, usize, TextureHandle)>,
     editor: Editor,
     set: String,
     new_set: String,
@@ -141,10 +143,6 @@ pub struct App {
 }
 impl App {
     pub fn new(ctx: &Context) -> Result<Self> {
-        let mut fonts = FontDefinitions::default();
-        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-        ctx.set_fonts(fonts);
-        egui_extras::install_image_loaders(ctx);
         let dir = system::profile();
         fs::create_dir_all(system::root())?;
         fs::create_dir_all(&dir)?;
@@ -173,14 +171,7 @@ impl App {
                 None => warning = "library.json".into(),
             }
         }
-        let mut faces = vec![];
-        for t in &db {
-            faces.push(texture(ctx, &t.portrait()?))
-        }
-        let happy = texture(
-            ctx,
-            &art::render(art::svg(&art::face(0, true)).as_bytes(), 256)?,
-        );
+        let faces = vec![None; db.len()];
         let mut play = play::Play::default();
         if !cfg.pet.valid()
             || cfg.pet.animal.is_some_and(|i| i > 34)
@@ -234,7 +225,9 @@ impl App {
             cfg,
             db,
             faces,
-            happy,
+            happy: None,
+            hide: false,
+            checked: false,
             page: 7,
             group: 0,
             search: String::new(),
@@ -251,8 +244,8 @@ impl App {
             sys: system::status(),
             tray,
             auto: system::autorun(),
-            toast: warning,
-            until: 6.,
+            toast: warning.clone(),
+            until: if warning.is_empty() { 0. } else { 6. },
             rx: None,
             #[cfg(feature = "screens")]
             smoke: 0,
@@ -290,7 +283,10 @@ impl App {
     fn update_prompt(&mut self, c: &Context, l: &[String]) {
         if let Some(rx) = &self.startup_check {
             match rx.try_recv() {
-                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Empty) => {
+                    c.request_repaint_after(Duration::from_millis(250));
+                    return;
+                }
                 Ok(Some(v)) if self.cfg.check_updates => {
                     self.update_available = Some(v);
                     self.offer = true;
@@ -382,7 +378,7 @@ impl App {
             self.db.pop();
             return Err(e);
         }
-        self.faces.push(tex);
+        self.faces.push(Some(tex));
         self.pick = self.db.len() - 1;
         self.page = 2;
         self.search.clear();
@@ -426,6 +422,12 @@ impl App {
         }
         Ok(l[52].clone())
     }
+    fn face(&mut self, c: &Context, i: usize) -> TextureId {
+        if self.faces[i].is_none() {
+            self.faces[i] = self.db[i].portrait().ok().map(|im| texture(c, &im));
+        }
+        self.faces[i].as_ref().or(self.happy.as_ref()).unwrap().id()
+    }
     fn home(&mut self, u: &mut Ui, l: &[String]) {
         let a = self.accent();
         let ctx = u.ctx().clone();
@@ -462,9 +464,9 @@ impl App {
                 let hover = res.hover_pos().is_some_and(|x| rect.contains(x));
                 u.painter().image(
                     if hover {
-                        self.happy.id()
+                        self.happy.as_ref().unwrap().id()
                     } else {
-                        self.faces[0].id()
+                        self.face(&ctx, 0)
                     },
                     rect,
                     Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
@@ -511,7 +513,7 @@ impl App {
                     let h = u.ctx().animate_bool(b.id, b.hovered());
                     u.painter().rect_filled(r, 18., stripe(g));
                     u.painter().image(
-                        self.faces[i].id(),
+                        self.face(&ctx, i),
                         Rect::from_center_size(
                             r.center() - vec2(0., 13. + 4. * h),
                             Vec2::splat(81.),
@@ -661,12 +663,14 @@ impl App {
                             u.allocate_exact_size(vec2(u.available_width(), 122.), Sense::click());
                         u.painter().rect_filled(r, 15., stripe(g));
                         let k = u.ctx().animate_bool(res.id, res.hovered());
-                        u.painter().image(
-                            self.faces[i].id(),
-                            Rect::from_center_size(r.center(), Vec2::splat(107. + 9. * k)),
-                            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                            Color32::WHITE,
-                        );
+                        if u.is_rect_visible(r) {
+                            u.painter().image(
+                                self.face(&c, i),
+                                Rect::from_center_size(r.center(), Vec2::splat(107. + 9. * k)),
+                                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                Color32::WHITE,
+                            );
+                        }
                         if res.clicked() {
                             self.open(i)
                         }
@@ -728,12 +732,21 @@ impl App {
                 .is_none_or(|v| v.0 != i || v.1 != self.role)
             {
                 let clip = self.db[i].clip(self.role, 160)?;
-                let tex = clip.frames.iter().map(|im| texture(c, im)).collect();
-                self.cache = Some((i, self.role, clip, tex))
+                let idx = clip.frame(c.input(|i| i.time));
+                let tex = texture(c, &clip.frames[idx]);
+                if clip.frames.len() > 1 {
+                    c.request_repaint();
+                }
+                self.cache = Some((i, self.role, clip, idx, tex))
             }
-            let (_, _, clip, tex) = self.cache.as_ref().unwrap();
+            let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
+            let frame = clip.frame(c.input(|i| i.time));
+            if frame != *idx {
+                *idx = frame;
+                *tex = texture(c, &clip.frames[frame]);
+            }
             u.vertical_centered(|u| {
-                u.image((tex[clip.frame(c.input(|i| i.time))].id(), Vec2::splat(160.)));
+                u.image((tex.id(), Vec2::splat(160.)));
             });
             u.add(Slider::new(&mut self.cfg.size, 24..=128).text("px"));
             u.horizontal_wrapped(|u| {
@@ -782,7 +795,7 @@ impl App {
                         && let Some(p) = crate::choose()
                     {
                         let cover = codec::import(&p)?.resize(192, [0; 4], 255)?;
-                        self.faces[i] = texture(c, &cover.frames[0]);
+                        self.faces[i] = Some(texture(c, &cover.frames[0]));
                         self.db[i].cover =
                             Some(library::hex(&codec::cur(&cover.frames[0], [0, 0])));
                         self.persist()?
@@ -942,7 +955,7 @@ impl App {
                 card(u)
                     .show(u, |u| -> Result<()> {
                         u.vertical_centered(|u| {
-                            u.image((self.happy.id(), Vec2::splat(145.)));
+                            u.image((self.happy.as_ref().unwrap().id(), Vec2::splat(145.)));
                             u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
                             u.label(format!("34 × 17   ·   {}", l[55]));
@@ -967,19 +980,64 @@ impl App {
         Ok(())
     }
 }
-impl eframe::App for App {
-    fn on_exit(&mut self) {
-        self.play.run = None;
-    }
-    fn update(&mut self, c: &Context, _: &mut eframe::Frame) {
-        if self.styled.is_none() {
-            self.check_at_start(c);
+impl App {
+    pub fn attach(&mut self, ctx: &Context) -> Result<()> {
+        let mut fonts = FontDefinitions::default();
+        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+        ctx.set_fonts(fonts);
+        egui_extras::install_image_loaders(ctx);
+        if let Some(t) = &self.tray {
+            t.attach(Some(ctx.clone()));
         }
-        if self.styled.is_none()
-            && self.tray.is_some()
-            && std::env::args_os().any(|a| a == "--tray")
-        {
-            c.send_viewport_cmd(ViewportCommand::Visible(false));
+        self.happy = Some(texture(
+            ctx,
+            &art::render(art::svg(&art::face(0, true)).as_bytes(), 192)?,
+        ));
+        self.styled = None;
+        if self.hide {
+            self.until = 0.;
+        }
+        self.hide = false;
+        Ok(())
+    }
+    pub fn hidden(&self) -> bool {
+        self.hide
+    }
+    pub fn wait_in_tray(&mut self) -> bool {
+        let Some(tray) = &self.tray else {
+            return true;
+        };
+        tray.attach(None);
+        self.happy = None;
+        self.cache = None;
+        self.faces.fill(None);
+        self.editor.release_texture();
+        self.play.release_textures();
+        if !self.checked {
+            self.checked = true;
+            self.check_at_start(&Context::default());
+        }
+        let t = self.tray.as_ref().unwrap();
+        let cmd = if self.hide {
+            t.wait_after_window()
+        } else {
+            t.rx.recv().ok()
+        };
+        match cmd {
+            Some(1) => true,
+            Some(2) => {
+                self.random(&Context::default());
+                true
+            }
+            _ => false,
+        }
+    }
+}
+impl eframe::App for App {
+    fn update(&mut self, c: &Context, _: &mut eframe::Frame) {
+        if !self.checked {
+            self.checked = true;
+            self.check_at_start(c);
         }
         let before = self.cfg.clone();
         static WORDS: std::sync::LazyLock<[Vec<String>; 5]> =
@@ -992,19 +1050,21 @@ impl eframe::App for App {
             theme(c, self.cfg.dark, a);
             self.styled = Some(style)
         }
-        c.request_repaint_after(Duration::from_millis(if system::moving() {
-            160
-        } else if (self.page == 0
+
+        if (self.page == 0
             || (self.page == 3 && self.editor.out.as_ref().is_some_and(|x| x.frames.len() > 1))
-            || self.preview
+            || (self.preview && self.cache.as_ref().is_some_and(|x| x.2.frames.len() > 1))
             || self.until > now)
             && !c.input(|i| i.viewport().minimized.unwrap_or(false))
         {
-            33
-        } else {
-            400
-        }));
+            c.request_repaint_after(Duration::from_millis(if system::moving() {
+                160
+            } else {
+                33
+            }));
+        }
         if let Some(rx) = &self.rx {
+            c.request_repaint_after(Duration::from_millis(100));
             let msg = match rx.try_recv() {
                 Ok(e) => Some(e),
                 Err(TryRecvError::Disconnected) => Some(Err(anyhow::anyhow!("Worker"))),
@@ -1020,16 +1080,36 @@ impl eframe::App for App {
         }
         if let Some(t) = &self.tray {
             if self.cfg.tray && c.input(|i| i.viewport().minimized == Some(true)) {
-                c.send_viewport_cmd(ViewportCommand::Visible(false))
+                self.hide = true
             }
             match t.rx.try_recv() {
                 Ok(2) => self.random(c),
-                Ok(3) => c.send_viewport_cmd(ViewportCommand::Close),
+                Ok(3) => {
+                    c.send_viewport_cmd(ViewportCommand::Close);
+                    c.request_repaint();
+                }
                 _ => {}
             }
         }
         if self.rx.is_some() && c.input(|i| i.viewport().close_requested()) {
             c.send_viewport_cmd(ViewportCommand::CancelClose)
+        }
+        if self.hide && self.rx.is_none() {
+            c.send_viewport_cmd(ViewportCommand::Close);
+            c.request_repaint();
+            return;
+        }
+        if self.page != 7 {
+            self.play.release_textures();
+        }
+        if !matches!(self.page, 0..=2 | 4) && self.faces.iter().any(Option::is_some) {
+            self.faces.fill(None);
+        }
+        if !self.preview {
+            self.cache = None;
+        }
+        if self.page != 3 {
+            self.editor.release_texture();
         }
         SidePanel::left("nav")
             .exact_width(197.)
@@ -1165,6 +1245,10 @@ impl eframe::App for App {
             ) {
                 self.note(c, e.to_string())
             }
+        }
+        if self.hide && self.rx.is_none() {
+            c.send_viewport_cmd(ViewportCommand::Close);
+            c.request_repaint();
         }
         if self.until > now && !self.toast.is_empty() {
             let k = ((self.until - now) * 4.).min(1.) as f32;

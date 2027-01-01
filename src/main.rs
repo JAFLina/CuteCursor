@@ -27,14 +27,34 @@ fn roles(u: &mut Ui, l: &[String], role: &mut usize) {
             }
         });
 }
-fn main() {
+use std::{cell::RefCell, rc::Rc};
+struct Window(Rc<RefCell<app::App>>);
+impl eframe::App for Window {
+    fn update(&mut self, c: &Context, f: &mut eframe::Frame) {
+        self.0.borrow_mut().update(c, f)
+    }
+}
+fn show(state: Rc<RefCell<app::App>>, light: bool) -> eframe::Result<()> {
+    let mut gpu = eframe::egui_wgpu::WgpuConfiguration {
+        desired_maximum_frame_latency: Some(1),
+        ..Default::default()
+    };
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut gpu.wgpu_setup {
+        if light {
+            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+        }
+        let default = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = default(adapter);
+            d.memory_hints = eframe::wgpu::MemoryHints::MemoryUsage;
+            d
+        });
+    }
     let icon = art::render(art::svg(&art::face(0, true)).as_bytes(), 128).unwrap();
     let opts = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
-        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
-            present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
-            ..Default::default()
-        },
+        wgpu_options: gpu,
+        run_and_return: true,
         viewport: ViewportBuilder::default()
             .with_inner_size([1130., 765.])
             .with_min_inner_size([850., 590.])
@@ -45,11 +65,39 @@ fn main() {
             }),
         ..Default::default()
     };
-    if let Err(e) = eframe::run_native(
+    eframe::run_native(
         "CuteCursor",
         opts,
-        Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx)?))),
-    ) {
+        Box::new(move |cc| {
+            state.borrow_mut().attach(&cc.egui_ctx)?;
+            Ok(Box::new(Window(state)))
+        }),
+    )
+}
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let state = Rc::new(RefCell::new(app::App::new(&Context::default())?));
+    let mut hide = std::env::args_os().any(|a| a == "--tray");
+    let mut light = std::env::var_os("WGPU_BACKEND").is_none();
+    loop {
+        if hide && !state.borrow_mut().wait_in_tray() {
+            break;
+        }
+        if let Err(err) = show(state.clone(), light) {
+            if !light {
+                return Err(err.into());
+            }
+            light = false;
+            show(state.clone(), false)?;
+        }
+        hide = state.borrow().hidden();
+        if !hide {
+            break;
+        }
+    }
+    Ok(())
+}
+fn main() {
+    if let Err(e) = run() {
         let _ = std::fs::create_dir_all(system::root());
         let _ = std::fs::write(system::root().join("startup.log"), e.to_string());
         rfd::MessageDialog::new()

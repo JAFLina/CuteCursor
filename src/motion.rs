@@ -122,6 +122,40 @@ impl Drop for Running {
         }
     }
 }
+#[derive(Default)]
+struct Frames(std::collections::VecDeque<(usize, Vec<u8>)>);
+impl Frames {
+    fn get(&mut self, p: &Pet, id: usize) -> Result<&[u8]> {
+        if let Some(index) = self.0.iter().position(|(i, _)| *i == id) {
+            return Ok(&self.0[index].1);
+        }
+        let mut data = crate::chase::frame(p, id, p.size, false)?.into_raw();
+        for px in data.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
+            let alpha = px[3] as u16;
+            for v in &mut px[..3] {
+                *v = (*v as u16 * alpha / 255) as u8;
+            }
+        }
+        if self.0.len() >= 12 {
+            self.0.pop_front();
+        }
+        self.0.push_back((id, data));
+        Ok(&self.0.back().unwrap().1)
+    }
+}
+#[test]
+fn bounded_frames() -> Result<()> {
+    let mut p = Pet::preset(34);
+    p.size = 112;
+    let mut frames = Frames::default();
+    for id in 0..76 {
+        assert_eq!(frames.get(&p, id)?.len(), 112 * 112 * 4);
+        assert!(frames.0.len() <= 12);
+    }
+    assert_eq!(frames.0.len(), 12);
+    Ok(())
+}
 pub fn start(p: Pet) -> Result<Running> {
     start_with(p, fullscreen)
 }
@@ -130,19 +164,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
     let (send, ready) = channel();
     let thread = std::thread::spawn(move || {
         let result = (|| -> Result<()> {
-            let frames: Vec<Vec<u8>> = (0..76)
-                .map(|id| -> Result<_> {
-                    let im = crate::chase::frame(&p, id, p.size, false)?;
-                    Ok(im
-                        .pixels()
-                        .flat_map(|pix| {
-                            let [r, g, b, a] = pix.0;
-                            let mul = |v: u8| (v as u16 * a as u16 / 255) as u8;
-                            [mul(b), mul(g), mul(r), a]
-                        })
-                        .collect())
-                })
-                .collect::<Result<_>>()?;
+            let mut frames = Frames::default();
             unsafe {
                 use std::{
                     mem::{size_of, zeroed},
@@ -223,7 +245,10 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                 let mut msg: MSG = zeroed();
                 let mut cursor: CURSORINFO = zeroed();
                 cursor.cbSize = size_of::<CURSORINFO>() as u32;
-                let paint = |mut pt: POINT, index: usize, trail: &crate::studio::Trail| {
+                let mut paint = |mut pt: POINT, index: usize, trail: &crate::studio::Trail| {
+                    let Ok(frame) = frames.get(&p, index) else {
+                        return false;
+                    };
                     pt.x -= pad;
                     pt.y -= pad;
                     let pixels = std::slice::from_raw_parts_mut(
@@ -231,7 +256,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                         (side * side * 4) as usize,
                     );
                     if pad == 0 {
-                        pixels.copy_from_slice(&frames[index]);
+                        pixels.copy_from_slice(frame);
                     } else {
                         pixels.fill(0);
                         for (x, y, opacity) in trail.samples(&p.look) {
@@ -256,9 +281,9 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                             let from = (row * n * 4) as usize;
                             let to = (((row + pad) * side + pad) * 4) as usize;
                             for i in (0..n as usize * 4).step_by(4) {
-                                if frames[index][from + i + 3] != 0 {
+                                if frame[from + i + 3] != 0 {
                                     pixels[to + i..to + i + 4]
-                                        .copy_from_slice(&frames[index][from + i..from + i + 4]);
+                                        .copy_from_slice(&frame[from + i..from + i + 4]);
                                 }
                             }
                         }

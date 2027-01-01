@@ -1,14 +1,18 @@
 ![CuteCursor — маленькие зверьки для Windows](docs/banner.svg)
 
-# CuteCursor 2.0.1 🐾
+# CuteCursor 2.0.2 🐾
 
 Выберите одного из **35 питомцев** для Windows. Кролик прыгает за мячиком, кот ловит звёздочку лапой, а когда мышь останавливается, зверёк засыпает. В версии 2.0 можно собрать свой образ, назначить реакции на клики и добавить след из сердечек или лапок.
 
-**[Скачать установщик x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.1/CuteCursor-Setup-x64.exe)** · **[Скачать Portable x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.1/CuteCursor-Portable-x64.zip)** · [Что нового](https://github.com/JAFLina/CuteCursor/releases/tag/v2.0.1)
+**[Скачать установщик x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.2/CuteCursor-Setup-x64.exe)** · **[Скачать Portable x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.2/CuteCursor-Portable-x64.zip)** · [Что нового](https://github.com/JAFLina/CuteCursor/releases/tag/v2.0.2)
 
 **Переход с 1.3.0 или 2.0.0** · Один раз откройте «О программе → GitHub · Проверить обновления → Обновить» и перезапустите приложение. Начиная с 2.0.1 проверка выполняется при запуске.
 
 ![Кролик Моти в редакторе внешности CuteCursor 2.0](docs/customize.png)
+
+## 🌙 Работа в трее
+
+В версии 2.0.2 автозапуск в трее не загружает графический движок окна. При сворачивании в трей программа освобождает графические ресурсы и сохраняет состояние редактора в памяти. Зверёк продолжает работать. Для минимального расхода памяти включите автозапуск и открывайте окно только для настройки. Чтобы кнопка сворачивания тоже отправляла приложение в трей, включите «Сворачивать в трей» в настройках.
 
 ## 🎀 Кастомизация 2.0
 
