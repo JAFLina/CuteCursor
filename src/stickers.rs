@@ -138,7 +138,7 @@ pub fn pose(i: usize, link: bool) -> String {
 }
 #[test]
 fn same_tip() -> anyhow::Result<()> {
-    for i in 34..crate::art::NAMES.len() {
+    for i in 34..crate::dancers::FIRST {
         for n in [24, 32, 40, 48, 56, 64, 80, 96, 128] {
             let (a, h) = crate::art::cursor(i, 0, 0, n)?;
             let (b, k) = crate::art::cursor(i, 14, 0, n)?;
@@ -170,7 +170,7 @@ fn sheet() -> anyhow::Result<()> {
     }
     sheet.save("poses.png")?;
     let mut memes = image::RgbaImage::from_pixel(900, 560, image::Rgba([255, 245, 249, 255]));
-    for i in 46..crate::art::NAMES.len() {
+    for i in 46..crate::dancers::FIRST {
         for (role, size, dx, dy) in [
             (0, 112, 8, 14),
             (14, 112, 130, 14),

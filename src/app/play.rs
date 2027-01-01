@@ -543,7 +543,8 @@ impl App {
                             Color32::WHITE,
                         );
                     }
-                    if (section != 0
+                    if (p.animal.is_some_and(|i| i >= crate::dancers::PET)
+                        || section != 0
                         || res.hovered()
                         || self.play.demo.is_some()
                         || now - self.play.last_change < 0.7)
@@ -625,7 +626,11 @@ impl App {
                             self.play.action,
                         );
                         if section == 0 && !res.hovered() && stage.is_none() {
-                            id = 48;
+                            id = if p.animal.is_some_and(|i| i >= crate::dancers::PET) {
+                                (now * p.speed as f64 * 0.12) as usize % 12
+                            } else {
+                                48
+                            };
                             x = arena.center().x;
                             y = arena.center().y - p.size as f32 * 0.22;
                         }
@@ -689,22 +694,29 @@ impl App {
             .inner?;
         {
             u.horizontal_wrapped(|u| {
-                u.strong(format!("{}  ·  35", l[108]));
+                u.strong(format!("{}  ·  41", l[108]));
                 u.selectable_value(&mut self.play.tab, 0, &l[14]);
+                u.selectable_value(&mut self.play.tab, 7, &l[189]);
                 for g in 1..=6 {
                     u.selectable_value(&mut self.play.tab, g, &l[14 + g]);
                 }
             });
             let ids: Vec<_> = [
-                34, 2, 13, 18, 27, 29, 31, 20, 19, 30, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14,
-                15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 32, 33,
+                35, 36, 37, 38, 39, 40, 34, 2, 13, 18, 27, 29, 31, 20, 19, 30, 0, 1, 3, 4, 5, 6, 7,
+                8, 9, 10, 11, 12, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 32, 33,
             ]
             .into_iter()
             .filter(|&i| {
-                self.play.tab == 0 || self.play.tab == art::group(if i == 34 { 8 } else { i }) + 1
+                self.play.tab == 0
+                    || self.play.tab
+                        == if i >= crate::dancers::PET {
+                            6
+                        } else {
+                            art::group(if i == 34 { 8 } else { i })
+                        } + 1
             })
             .collect();
-            self.play.thumbs.resize(chase::BUNNY + 1, None);
+            self.play.thumbs.resize(crate::dancers::END, None);
             let n = (u.available_width() / 121.).floor().max(3.) as usize;
             let width = (u.available_width() - 10. * (n - 1) as f32) / n as f32;
             ScrollArea::vertical()
@@ -735,7 +747,11 @@ impl App {
                                 painter.rect_filled(
                                     r,
                                     15.,
-                                    stripe(art::group(if i == 34 { 8 } else { i })),
+                                    stripe(if i >= crate::dancers::PET {
+                                        6
+                                    } else {
+                                        art::group(if i == 34 { 8 } else { i })
+                                    }),
                                 );
                                 if selected {
                                     painter.rect_stroke(
@@ -807,7 +823,7 @@ mod tests {
     fn preview_memory() -> Result<()> {
         let ctx = Context::default();
         let mut play = Play::default();
-        for i in 0..35 {
+        for i in 0..crate::dancers::END {
             let mut pet = Pet::preset(i);
             pet.look.accessory = i % 5;
             pet.look.effect = i % 7;

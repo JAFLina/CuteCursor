@@ -45,7 +45,7 @@ impl Pet {
         self.look.valid()
             && self.target < 8
             && self.targets.iter().all(|t| (8..=40).contains(&t.size))
-            && self.animal.is_none_or(|i| i <= 34)
+            && self.animal.is_none_or(|i| i < crate::dancers::END)
             && (32..=112).contains(&self.size)
             && (25..=250).contains(&self.speed)
             && (0..=48).contains(&self.offset)
@@ -59,6 +59,7 @@ impl Pet {
             && self.speed == other.speed
             && self.target == other.target
             && self.targets[self.target] == other.targets[other.target]
+            && a.emotions == b.emotions
             && a.gait == b.gait
             && a.accessory == b.accessory
             && a.pattern == b.pattern

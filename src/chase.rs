@@ -3,9 +3,15 @@ use anyhow::{Result, ensure};
 use std::f32::consts::TAU;
 pub const BUNNY: usize = 34;
 pub fn name(i: usize) -> &'static str {
+    if i >= crate::dancers::PET {
+        return art::NAMES[crate::dancers::FIRST + i - crate::dancers::PET];
+    }
     art::NAMES[..BUNNY].get(i).copied().unwrap_or("Cocoa Bunny")
 }
 pub fn fur(i: usize) -> [u8; 3] {
+    if i >= crate::dancers::PET {
+        return crate::dancers::coat(i);
+    }
     let mut c = [185, 130, 96];
     if i < BUNNY {
         let s = art::face(i, false);
@@ -21,6 +27,9 @@ pub fn portrait(p: &Pet) -> String {
 }
 fn pose(p: &Pet, id: usize) -> String {
     let i = p.animal.unwrap();
+    if i >= crate::dancers::PET {
+        return crate::dancers::pose(p, id, false);
+    }
     let [r, g, b] = p.fur;
     let f = format!("#{r:02x}{g:02x}{b:02x}");
     let attack = id >= 52;
@@ -260,7 +269,7 @@ fn pose(p: &Pet, id: usize) -> String {
     scene
 }
 pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> {
-    ensure!(p.animal.is_some_and(|i| i <= BUNNY) && id < 76);
+    ensure!(p.animal.is_some_and(|i| i < crate::dancers::END) && id < 76);
     let pose = pose(p, id);
     let body = if p.look.width > 2 || matches!(p.look.gait, 1 | 2) || p.look.accessory == 2 {
         format!("<g transform='translate(16 19) scale(.68)'>{pose}</g>")
@@ -326,7 +335,20 @@ pub fn outline(im: &mut image::RgbaImage, width: u32, line: [u8; 3]) {
 pub fn clip(p: &Pet, n: u32, dot: bool) -> Result<Clip> {
     let count = if dot { 24 } else { 76 };
     let frames = (0..count)
-        .map(|k| frame(p, if dot { 18 + k % 6 } else { k }, n, dot))
+        .map(|k| {
+            frame(
+                p,
+                if dot && p.animal.is_some_and(|i| i >= crate::dancers::PET) {
+                    k % 12
+                } else if dot {
+                    18 + k % 6
+                } else {
+                    k
+                },
+                n,
+                dot,
+            )
+        })
         .collect::<Result<_>>()?;
     Ok(Clip {
         frames,
@@ -342,6 +364,7 @@ pub struct Chase {
     pub phase: f32,
     dir: usize,
     still: f32,
+    dance: f32,
     last_target: Option<(f32, f32)>,
 }
 impl Chase {
@@ -417,6 +440,10 @@ impl Chase {
             }
         };
         let (x, y) = self.pos.unwrap();
+        if p.animal.is_some_and(|i| i >= crate::dancers::PET) && id < 50 {
+            self.dance = (self.dance + dt * p.speed as f32 * 0.12) % 12.;
+            return (x, y, self.dance as usize);
+        }
         (x, y, id)
     }
 }
@@ -462,7 +489,7 @@ mod tests {
     fn export() -> Result<()> {
         let path = std::path::Path::new("assets/Chase");
         std::fs::create_dir_all(path)?;
-        for i in 0..=BUNNY {
+        for i in 0..crate::dancers::END {
             let pet = Pet {
                 animal: Some(i),
                 fur: fur(i),

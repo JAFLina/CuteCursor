@@ -3,6 +3,7 @@ mod app;
 mod art;
 mod chase;
 mod codec;
+mod dancers;
 mod editor;
 mod library;
 mod media;

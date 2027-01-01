@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use image::RgbaImage;
-pub const NAMES: [&str; 57] = [
+pub const NAMES: [&str; 63] = [
     "White Cat",
     "Black Cat",
     "Orange Cat",
@@ -58,6 +58,12 @@ pub const NAMES: [&str; 57] = [
     "Tiny Gasp",
     "Blep Cat",
     "Midnight Loaf",
+    "Komik",
+    "Crunchy Cat",
+    "Punch Cat",
+    "Smiley Cat",
+    "Happy Cat",
+    "Dam Dam",
 ];
 pub fn group(i: usize) -> usize {
     match i {
@@ -104,6 +110,9 @@ pub fn render(svg: &[u8], size: u32) -> Result<RgbaImage> {
     }))
 }
 pub fn face(i: usize, happy: bool) -> String {
+    if i >= crate::dancers::FIRST {
+        return crate::dancers::pose(&crate::dancers::preset(i), 3, happy);
+    }
     if i >= 34 {
         return crate::stickers::draw(i, happy);
     }
@@ -184,7 +193,12 @@ pub fn svg(body: &str) -> String {
 }
 pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 2])> {
     if i >= 34 && matches!(r, 0..=2 | 14) {
-        let mut body = crate::stickers::pose(i, r == 14);
+        let dance = i >= crate::dancers::FIRST;
+        let mut body = if dance {
+            crate::dancers::pose(&crate::dancers::preset(i), f, r == 14)
+        } else {
+            crate::stickers::pose(i, r == 14)
+        };
         if r == 1 {
             body.push_str("<path d='M74 14Q77 0 90 6Q100 14 87 22V25M87 34h.1' stroke='white' stroke-width='10' stroke-linecap='round' fill='none'/><path d='M74 14Q77 0 90 6Q100 14 87 22V25M87 34h.1' stroke='#50384c' stroke-width='6' stroke-linecap='round' fill='none'/>");
         }
@@ -194,7 +208,12 @@ pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 
                 f * 45
             );
         }
-        return Ok((render_cursor(&body, n)?, [n * 11 / 100; 2]));
+        let hot = if dance {
+            [n * 32 / 100, n * 40 / 100]
+        } else {
+            [n * 11 / 100; 2]
+        };
+        return Ok((render_cursor(&body, n)?, hot));
     }
     let mut badge = face(i, f == 3);
     if n <= 64 {

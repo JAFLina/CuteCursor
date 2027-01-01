@@ -78,7 +78,13 @@ impl Theme {
         if let Some(s) = self.roles.get(&r) {
             return unpack(s)?.resize(n, [0; 4], 255);
         }
-        let count = if r == 2 || r == 3 { 8 } else { 1 };
+        let count = if self.base >= crate::dancers::FIRST && matches!(r, 0 | 14) {
+            12
+        } else if r == 2 || r == 3 {
+            8
+        } else {
+            1
+        };
         let mut frames = vec![];
         let mut hot = [0; 2];
         for f in 0..count {
@@ -89,7 +95,14 @@ impl Theme {
         Ok(Clip {
             frames,
             hot,
-            ticks: vec![6; count],
+            ticks: vec![
+                if count == 12 && self.base != crate::dancers::FIRST {
+                    5
+                } else {
+                    6
+                };
+                count
+            ],
         })
     }
     pub fn cursor_file(&self, r: usize, n: u32) -> Result<Vec<u8>> {

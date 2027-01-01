@@ -174,7 +174,7 @@ impl App {
         let faces = vec![None; db.len()];
         let mut play = play::Play::default();
         if !cfg.pet.valid()
-            || cfg.pet.animal.is_some_and(|i| i > 34)
+            || cfg.pet.animal.is_some_and(|i| i >= crate::dancers::END)
             || !(32..=112).contains(&cfg.pet.size)
             || !(25..=250).contains(&cfg.pet.speed)
         {
@@ -703,10 +703,10 @@ impl App {
                             self.db[i].tags
                         ));
                         u.horizontal_wrapped(|u| {
-                            if self.db[i].base < 34
+                            if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
                                 && u.button(format!("{} {}", icon::PAW_PRINT, l[90])).clicked()
                             {
-                                self.choose_pet(self.db[i].base, &c)
+                                self.choose_pet(pet, &c)
                             }
                             if u.button(&l[21]).clicked() {
                                 self.open(i)
@@ -731,8 +731,10 @@ impl App {
             }
             u.set_width(455.);
             u.heading(&self.db[i].name);
-            if self.db[i].base < 34 && u.button(&l[90]).clicked() {
-                self.choose_pet(self.db[i].base, c);
+            if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
+                && u.button(&l[90]).clicked()
+            {
+                self.choose_pet(pet, c);
                 self.preview = false
             }
             crate::roles(u, l, &mut self.role);
@@ -1013,7 +1015,7 @@ impl App {
                             u.image((self.happy.as_ref().unwrap().id(), Vec2::splat(145.)));
                             u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
-                            u.label(format!("57 × 17   ·   {}", l[55]));
+                            u.label(format!("63 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
                         if let Some(v) = self.update_available.clone() {
@@ -1371,7 +1373,7 @@ impl eframe::App for App {
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
                 }
                 if step == 8 {
-                    self.open(55);
+                    self.open(59);
                     self.role = 0
                 }
             }
