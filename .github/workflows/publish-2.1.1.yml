@@ -1,0 +1,59 @@
+name: Publish CuteCursor 2.1.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/37a8b8c3a8fdd6b9b29b310189c3ea595b3c9fb3' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/bc3a50be6a3956a85fccf3e45aa2a10e10ec4d9b' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/7c9413593d82ad5f45317daa4896cbcedfc9b468' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          3b084038f013c4a2a1d2fffcd586034cb560b03e24a80861892cfad391f4d448  CuteCursor-Memes.zip
+          d4e57f22422a58d314fcb8dcee412c2ea2ca1511f67fb8e48e92c55d3d7bdb68  CuteCursor-Portable-x64.zip
+          686fb8a22c51f2ea4f48f0fd195540d0e3deecff38c641e52e6ed0456730346f  CuteCursor-Setup-x64.exe
+          f2c7b0d69881a66a389de4a771ee28fa1b7ba3a876396c2fa40a12cc9dbb257c  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 🐾 Мемные зверьки
+
+          * В «Галерея → Мемы» появились 11 рисованных тем. Наведите мышь на «Выбор ссылки» в превью, чтобы увидеть вторую позу.
+          * В 12 предыдущих темах зверёк сам служит указателем. Примените тему заново, чтобы убрать стрелку и увидеть реакцию на ссылки.
+          * В кастомизации превью остаётся на месте, а список питомцев и настройки прокручиваются отдельно. У «Огоньков» теперь форма пламени.
+
+          [Скачать 187 файлов CUR и ANI из категории «Мемы»](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.1/CuteCursor-Memes.zip). Все эти темы уже встроены в приложение.
+
+          **Обновление с 2.1.0** · Сохраните изменения в редакторе и нажмите «Обновить». Приложение перезапустится автоматически.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.1/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.1/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.1.1/docs/memes.png)
+          NOTES
+          gh release create v2.1.1 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target 768087905de813cf5a961971bac9579b3ae780e5 --latest --title 'CuteCursor 2.1.1 · Мемные зверьки 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.1.1
+          mkdir check
+          gh release download v2.1.1 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
