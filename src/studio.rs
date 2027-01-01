@@ -123,6 +123,9 @@ impl Studio {
             5 => {
                 "<circle cx='50' cy='50' r='41' fill-opacity='.38'/><path stroke-width='10' d='M25 42Q28 29 42 25' fill='none'/>"
             }
+            6 => {
+                "<path d='M48 96C16 96 1 61 24 31Q23 50 34 50C27 26 54 21 47 3Q77 17 70 48Q81 42 79 27C111 67 83 96 48 96Z'/><path fill='#ffb344' stroke='none' d='M49 92C25 91 23 70 38 55Q36 66 44 66Q42 47 58 34Q54 51 68 64Q80 86 49 92Z'/><path fill='#fff8bf' stroke='none' d='M50 92Q31 86 52 63Q73 87 50 92Z'/>"
+            }
             7 => {
                 "<path d='M15 81Q-5 5 54 7L55 24L76 9Q103 83 15 81Z'/><path fill='none' d='M22 75L49 47'/>"
             }
@@ -167,7 +170,14 @@ impl Trail {
     pub fn samples(&self, s: &Studio) -> impl Iterator<Item = (f32, f32, u8)> + '_ {
         let alpha = s.opacity as f32 * 2.55;
         let petals = s.effect == 7;
-        let drift = if s.effect == 4 || petals { 42. } else { -18. };
+        let fire = s.effect == 6;
+        let drift = if fire {
+            -44.
+        } else if s.effect == 4 || petals {
+            42.
+        } else {
+            -18.
+        };
         self.points
             .iter()
             .rev()
@@ -176,7 +186,9 @@ impl Trail {
             .filter_map(move |(i, &(x, y, t))| {
                 let a = alpha * (1. - t / 0.56).max(0.) * (1. - i as f32 / 20.);
                 (a > 1.).then_some((
-                    if petals {
+                    if fire {
+                        x + 2.5 * (t * 17. + i as f32).sin()
+                    } else if petals {
                         x + (t * 9. + i as f32).sin() * 6.
                     } else {
                         x
@@ -205,7 +217,7 @@ fn legacy_profile_and_sprites() -> anyhow::Result<()> {
     old.as_object_mut().unwrap().remove("look");
     let mut pet: Pet = serde_json::from_value(old)?;
     assert!(pet.valid() && pet.look.game);
-    for e in 1..=6 {
+    for e in 1..=7 {
         pet.look.effect = e;
         assert!(pet.look.sprite()?.pixels().any(|v| v[3] > 0));
     }
@@ -245,6 +257,24 @@ fn costumes_and_reactions() -> anyhow::Result<()> {
     let mut c = Chase::default();
     for (action, range) in [(0, 0..50), (1, 52..76), (2, 12..15), (3, 50..52)] {
         assert!(range.contains(&c.animate((45., 36.), 0.03, &p, Some(1), action).2));
+    }
+    Ok(())
+}
+#[test]
+fn flame_has_core_and_taper() -> anyhow::Result<()> {
+    for radius in [6, 14, 28] {
+        let im = Studio {
+            effect: 6,
+            radius,
+            ..Default::default()
+        }
+        .sprite()?;
+        let width = |y| im.rows().nth(y).unwrap().filter(|p| p[3] > 80).count();
+        assert!(width(0) < width(radius as usize * 2 / 3));
+        assert!(
+            im.pixels()
+                .any(|p| p[0] > 230 && p[1] > 170 && p[2] < 210 && p[3] > 160)
+        );
     }
     Ok(())
 }

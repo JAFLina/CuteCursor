@@ -214,6 +214,7 @@ impl App {
             self.note(&c, l[119].clone());
             return Ok(());
         }
+        let panel = (u.available_height() - 215.).clamp(195., 610.);
         let p = &mut self.cfg.pet;
         let before = p.clone();
         let title = chase::name(p.animal.unwrap_or(34)).to_owned();
@@ -222,176 +223,245 @@ impl App {
                 u.set_width(u.available_width());
                 u.columns(2, |cols| -> Result<()> {
                     let u = &mut cols[1];
+                    let top = u.cursor().top();
                     options(u, &mut self.play.section, &l[124..128]);
                     u.separator();
                     let section = self.play.section;
-                    u.spacing_mut().item_spacing.y = 6.;
-                    {
-                        u.scope(|u| -> Result<()> {
-                            u.spacing_mut().item_spacing.x = 4.;
-                            for idx in 0..8 {
-                                let col = p.targets[idx].color;
-                                if self.play.markers.len() <= idx
-                                    || col != self.play.marker_colors[idx]
-                                {
-                                    let svg =
-                                        art::svg(&crate::target::svg(idx, col, 50., 50., 41.));
-                                    let tex = texture(&c, &art::render(svg.as_bytes(), 64)?);
-                                    if idx == self.play.markers.len() {
-                                        self.play.markers.push(tex)
-                                    } else {
-                                        self.play.markers[idx] = tex
-                                    }
-                                    self.play.marker_colors[idx] = col;
-                                }
-                            }
-                            if section == 3 {
-                                u.horizontal_wrapped(|u| {
+                    let height = (panel - (u.cursor().top() - top) - 48.).max(60.);
+                    ScrollArea::vertical()
+                        .id_salt(("pet-options", section))
+                        .auto_shrink([false, false])
+                        .max_height(height)
+                        .show(u, |u| -> Result<()> {
+                            u.spacing_mut().item_spacing.y = 6.;
+                            {
+                                u.scope(|u| -> Result<()> {
+                                    u.spacing_mut().item_spacing.x = 4.;
                                     for idx in 0..8 {
-                                        if u.add(
-                                            Button::image((
-                                                self.play.markers[idx].id(),
-                                                Vec2::splat(22.),
-                                            ))
-                                            .min_size(vec2(34., 32.))
-                                            .selected(p.target == idx),
-                                        )
-                                        .on_hover_text(&l[110 + idx])
-                                        .clicked()
+                                        let col = p.targets[idx].color;
+                                        if self.play.markers.len() <= idx
+                                            || col != self.play.marker_colors[idx]
                                         {
-                                            p.target = idx;
+                                            let svg = art::svg(&crate::target::svg(
+                                                idx, col, 50., 50., 41.,
+                                            ));
+                                            let tex =
+                                                texture(&c, &art::render(svg.as_bytes(), 64)?);
+                                            if idx == self.play.markers.len() {
+                                                self.play.markers.push(tex)
+                                            } else {
+                                                self.play.markers[idx] = tex
+                                            }
+                                            self.play.marker_colors[idx] = col;
                                         }
                                     }
-                                });
+                                    if section == 3 {
+                                        u.horizontal_wrapped(|u| {
+                                            for idx in 0..8 {
+                                                if u.add(
+                                                    Button::image((
+                                                        self.play.markers[idx].id(),
+                                                        Vec2::splat(22.),
+                                                    ))
+                                                    .min_size(vec2(34., 32.))
+                                                    .selected(p.target == idx),
+                                                )
+                                                .on_hover_text(&l[110 + idx])
+                                                .clicked()
+                                                {
+                                                    p.target = idx;
+                                                }
+                                            }
+                                        });
+                                    }
+                                    Ok(())
+                                })
+                                .inner?;
+                                if section == 3 {
+                                    let t = &mut p.targets[p.target];
+                                    palette(u, &l[110 + p.target], &mut t.color);
+                                    if self.play.marker_colors[p.target] != t.color {
+                                        let svg = art::svg(&crate::target::svg(
+                                            p.target, t.color, 50., 50., 41.,
+                                        ));
+                                        self.play.markers[p.target] =
+                                            texture(&c, &art::render(svg.as_bytes(), 64)?);
+                                        self.play.marker_colors[p.target] = t.color;
+                                    }
+                                    u.add(
+                                        Slider::new(&mut t.size, 8..=40)
+                                            .suffix(" px")
+                                            .text(&l[120]),
+                                    );
+                                }
                             }
+                            let look = &mut p.look;
+                            match section {
+                                0 => {
+                                    options(u, &mut self.play.details, &l[170..173]);
+                                    match self.play.details {
+                                        0 => {
+                                            palette(u, &l[94], &mut p.fur);
+                                            palette(u, &l[141], &mut look.accent);
+                                            let mut custom = look.eyes.is_some();
+                                            if toggle(u, &mut custom, &l[169]) {
+                                                look.eyes = custom.then_some([70, 44, 55]);
+                                            }
+                                            if let Some(color) = &mut look.eyes {
+                                                palette(u, &l[142], color);
+                                            }
+                                        }
+                                        1 => {
+                                            u.strong(&l[129]);
+                                            options(u, &mut look.accessory, &l[130..135]);
+                                            u.strong(&l[135]);
+                                            options(u, &mut look.pattern, &l[136..140]);
+                                            toggle(u, &mut look.scarf, &l[140]);
+                                            palette(u, &l[141], &mut look.accent);
+                                        }
+                                        _ => {
+                                            u.horizontal(|u| {
+                                                u.label(&l[128]);
+                                                u.add(
+                                                    TextEdit::singleline(&mut look.name)
+                                                        .hint_text(&title)
+                                                        .char_limit(24)
+                                                        .desired_width(165.),
+                                                );
+                                            });
+                                            palette(u, &l[143], &mut look.line);
+                                            u.add(
+                                                Slider::new(&mut look.width, 0..=5).text(&l[144]),
+                                            );
+                                        }
+                                    }
+                                    u.add(
+                                        Slider::new(&mut p.size, 32..=112)
+                                            .text(&l[24])
+                                            .suffix(" px"),
+                                    );
+                                }
+                                1 => {
+                                    toggle(u, &mut look.emotions, &l[178]);
+                                    toggle(u, &mut look.sound, &l[179]);
+                                    if look.sound && u.small_button(&l[168]).clicked() {
+                                        crate::motion::pop();
+                                    }
+                                    options(u, &mut look.gait, &l[145..149]);
+                                    u.add(
+                                        Slider::new(&mut p.speed, 25..=250)
+                                            .text(&l[96])
+                                            .suffix("%"),
+                                    );
+                                    u.add(
+                                        Slider::new(&mut p.offset, 0..=48)
+                                            .text(&l[97])
+                                            .suffix(" px"),
+                                    );
+                                    u.add(
+                                        Slider::new(&mut look.sleep, 1..=15)
+                                            .text(&l[155])
+                                            .suffix(format!(" {}", l[173])),
+                                    );
+                                    for (label, value) in
+                                        [(&l[149], &mut look.left), (&l[150], &mut look.right)]
+                                    {
+                                        let old = *value;
+                                        let test = u
+                                            .horizontal(|u| {
+                                                u.strong(label);
+                                                u.small_button(&l[168]).clicked()
+                                            })
+                                            .inner;
+                                        options(u, value, &l[151..155]);
+                                        if test || *value != old {
+                                            self.play.demo = Some((now, *value));
+                                        }
+                                    }
+                                }
+                                2 => {
+                                    u.horizontal_wrapped(|u| {
+                                        u.spacing_mut().item_spacing.x = 4.;
+                                        for (index, label) in
+                                            l[158..165].iter().chain([&l[181]]).enumerate()
+                                        {
+                                            u.selectable_value(&mut look.effect, index, label);
+                                        }
+                                    });
+                                    palette(u, &l[165], &mut look.tint);
+                                    u.add(
+                                        Slider::new(&mut look.radius, 6..=28)
+                                            .text(&l[24])
+                                            .suffix(" px"),
+                                    );
+                                    u.add(Slider::new(&mut look.count, 2..=18).text(&l[166]));
+                                    u.add(
+                                        Slider::new(&mut look.opacity, 0..=100)
+                                            .text(&l[47])
+                                            .suffix("%"),
+                                    );
+                                }
+                                _ => {
+                                    u.small(&l[98]);
+                                }
+                            }
+                            u.separator();
+                            u.horizontal_wrapped(|u| {
+                                toggle(u, &mut look.game, &l[156]);
+                                toggle(u, &mut look.eco, &l[157]);
+                            });
+                            if look.game {
+                                u.small(&l[167]);
+                                u.label(&l[180]);
+                                u.add(
+                                    TextEdit::singleline(&mut look.games)
+                                        .char_limit(240)
+                                        .hint_text("game.exe, ..."),
+                                );
+                            }
+                            card(u)
+                                .show(u, |u| -> Result<()> {
+                                    u.set_width(u.available_width());
+                                    u.horizontal_wrapped(|u| -> Result<()> {
+                                        u.strong(&l[102]);
+                                        if u.button(&l[121]).clicked() {
+                                            let files = crate::target::scheme(p, true)?;
+                                            self.play.run = None;
+                                            self.play.active = None;
+                                            self.cfg.live = false;
+                                            system::apply(&title, &files)?;
+                                            self.sys = system::status();
+                                            self.toast = l[52].clone();
+                                            self.until = now + 3.;
+                                        }
+                                        if u.button(format!("{} ANI", l[26])).clicked()
+                                            && let Some(path) = rfd::FileDialog::new()
+                                                .add_filter("ANI", &["ani"])
+                                                .set_file_name(format!("{title}.ani"))
+                                                .save_file()
+                                        {
+                                            ensure!(
+                                                path.extension()
+                                                    .is_some_and(|x| x.eq_ignore_ascii_case("ani")),
+                                                ".ani"
+                                            );
+                                            fs::write(path, p.clip(p.size, true)?.encode())?;
+                                        }
+                                        if u.button(&l[3]).clicked() {
+                                            self.editor.load(p.clip(p.size, true)?)?;
+                                            self.role = 0;
+                                            self.page = 3
+                                        }
+                                        Ok(())
+                                    })
+                                    .inner?;
+                                    u.small(&l[103]);
+                                    Ok(())
+                                })
+                                .inner?;
                             Ok(())
                         })
                         .inner?;
-                        if section == 3 {
-                            let t = &mut p.targets[p.target];
-                            palette(u, &l[110 + p.target], &mut t.color);
-                            if self.play.marker_colors[p.target] != t.color {
-                                let svg =
-                                    art::svg(&crate::target::svg(p.target, t.color, 50., 50., 41.));
-                                self.play.markers[p.target] =
-                                    texture(&c, &art::render(svg.as_bytes(), 64)?);
-                                self.play.marker_colors[p.target] = t.color;
-                            }
-                            u.add(Slider::new(&mut t.size, 8..=40).suffix(" px").text(&l[120]));
-                        }
-                    }
-                    let look = &mut p.look;
-                    match section {
-                        0 => {
-                            options(u, &mut self.play.details, &l[170..173]);
-                            match self.play.details {
-                                0 => {
-                                    palette(u, &l[94], &mut p.fur);
-                                    palette(u, &l[141], &mut look.accent);
-                                    let mut custom = look.eyes.is_some();
-                                    if toggle(u, &mut custom, &l[169]) {
-                                        look.eyes = custom.then_some([70, 44, 55]);
-                                    }
-                                    if let Some(color) = &mut look.eyes {
-                                        palette(u, &l[142], color);
-                                    }
-                                }
-                                1 => {
-                                    u.strong(&l[129]);
-                                    options(u, &mut look.accessory, &l[130..135]);
-                                    u.strong(&l[135]);
-                                    options(u, &mut look.pattern, &l[136..140]);
-                                    toggle(u, &mut look.scarf, &l[140]);
-                                    palette(u, &l[141], &mut look.accent);
-                                }
-                                _ => {
-                                    u.horizontal(|u| {
-                                        u.label(&l[128]);
-                                        u.add(
-                                            TextEdit::singleline(&mut look.name)
-                                                .hint_text(&title)
-                                                .char_limit(24)
-                                                .desired_width(165.),
-                                        );
-                                    });
-                                    palette(u, &l[143], &mut look.line);
-                                    u.add(Slider::new(&mut look.width, 0..=5).text(&l[144]));
-                                }
-                            }
-                            u.add(
-                                Slider::new(&mut p.size, 32..=112)
-                                    .text(&l[24])
-                                    .suffix(" px"),
-                            );
-                        }
-                        1 => {
-                            toggle(u, &mut look.emotions, &l[178]);
-                            toggle(u, &mut look.sound, &l[179]);
-                            if look.sound && u.small_button(&l[168]).clicked() {
-                                crate::motion::pop();
-                            }
-                            options(u, &mut look.gait, &l[145..149]);
-                            u.add(Slider::new(&mut p.speed, 25..=250).text(&l[96]).suffix("%"));
-                            u.add(
-                                Slider::new(&mut p.offset, 0..=48)
-                                    .text(&l[97])
-                                    .suffix(" px"),
-                            );
-                            u.add(
-                                Slider::new(&mut look.sleep, 1..=15)
-                                    .text(&l[155])
-                                    .suffix(format!(" {}", l[173])),
-                            );
-                            for (label, value) in
-                                [(&l[149], &mut look.left), (&l[150], &mut look.right)]
-                            {
-                                let old = *value;
-                                let test = u
-                                    .horizontal(|u| {
-                                        u.strong(label);
-                                        u.small_button(&l[168]).clicked()
-                                    })
-                                    .inner;
-                                options(u, value, &l[151..155]);
-                                if test || *value != old {
-                                    self.play.demo = Some((now, *value));
-                                }
-                            }
-                        }
-                        2 => {
-                            options(u, &mut look.effect, &l[158..165]);
-                            u.selectable_value(&mut look.effect, 7, &l[181]);
-                            palette(u, &l[165], &mut look.tint);
-                            u.add(
-                                Slider::new(&mut look.radius, 6..=28)
-                                    .text(&l[24])
-                                    .suffix(" px"),
-                            );
-                            u.add(Slider::new(&mut look.count, 2..=18).text(&l[166]));
-                            u.add(
-                                Slider::new(&mut look.opacity, 0..=100)
-                                    .text(&l[47])
-                                    .suffix("%"),
-                            );
-                        }
-                        _ => {
-                            u.small(&l[98]);
-                        }
-                    }
-                    u.separator();
-                    u.horizontal_wrapped(|u| {
-                        toggle(u, &mut look.game, &l[156]);
-                        toggle(u, &mut look.eco, &l[157]);
-                    });
-                    if look.game {
-                        u.small(&l[167]);
-                        u.label(&l[180]);
-                        u.add(
-                            TextEdit::singleline(&mut look.games)
-                                .char_limit(240)
-                                .hint_text("game.exe, ..."),
-                        );
-                    }
                     u.horizontal_wrapped(|u| -> Result<()> {
                         if u.small_button(&l[69]).clicked() {
                             *p = Pet::preset(p.animal.unwrap_or(34));
@@ -436,7 +506,7 @@ impl App {
                         self.play.cached = Some(key);
                     }
                     let (rect, res) = u.allocate_exact_size(
-                        vec2(u.available_width(), 420.),
+                        vec2(u.available_width(), panel),
                         Sense::click_and_drag(),
                     );
                     let bg = if u.visuals().dark_mode {
@@ -544,7 +614,7 @@ impl App {
                         let target = inside(arena, target, p.targets[p.target].size as f32 * 1.55);
                         let mut scaled = p.clone();
                         scaled.size = (p.size as f32 * 1.55)
-                            .min(rect.width().min(rect.height()) - 24.)
+                            .min(arena.width().min(arena.height()) - 18.)
                             as u32;
                         let dt = c.input(|i| i.stable_dt.min(0.1));
                         let (mut x, mut y, mut id) = self.play.runner.animate(
@@ -613,8 +683,7 @@ impl App {
                     }
                     Ok(())
                 })?;
-                u.small(&l[98]);
-                u.small(&l[99]);
+
                 Ok(())
             })
             .inner?;
@@ -640,7 +709,8 @@ impl App {
             let width = (u.available_width() - 10. * (n - 1) as f32) / n as f32;
             ScrollArea::vertical()
                 .id_salt(("pets", self.play.tab))
-                .max_height(206.)
+                .auto_shrink([false, false])
+                .max_height((u.available_height() - 5.).max(48.))
                 .show(u, |u| {
                     for row in ids.chunks(n) {
                         u.horizontal(|u| {
@@ -699,46 +769,6 @@ impl App {
                     }
                 });
         }
-        card(u)
-            .show(u, |u| -> Result<()> {
-                u.set_width(u.available_width());
-                u.horizontal_wrapped(|u| -> Result<()> {
-                    u.strong(&l[102]);
-                    if u.button(&l[121]).clicked() {
-                        let files = crate::target::scheme(p, true)?;
-                        self.play.run = None;
-                        self.play.active = None;
-                        self.cfg.live = false;
-                        system::apply(&title, &files)?;
-                        self.sys = system::status();
-                        self.toast = l[52].clone();
-                        self.until = now + 3.;
-                    }
-                    if u.button(format!("{} ANI", l[26])).clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("ANI", &["ani"])
-                            .set_file_name(format!("{title}.ani"))
-                            .save_file()
-                    {
-                        ensure!(
-                            path.extension()
-                                .is_some_and(|x| x.eq_ignore_ascii_case("ani")),
-                            ".ani"
-                        );
-                        fs::write(path, p.clip(p.size, true)?.encode())?;
-                    }
-                    if u.button(&l[3]).clicked() {
-                        self.editor.load(p.clip(p.size, true)?)?;
-                        self.role = 0;
-                        self.page = 3
-                    }
-                    Ok(())
-                })
-                .inner?;
-                u.small(&l[103]);
-                Ok(())
-            })
-            .inner?;
         if let Some(i) = pick {
             self.cfg.select_animal(i);
             enable = true;

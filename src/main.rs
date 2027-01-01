@@ -59,6 +59,9 @@ fn show(state: Rc<RefCell<app::App>>, light: bool) -> eframe::Result<()> {
         run_and_return: true,
         viewport: ViewportBuilder::default()
             .with_inner_size([1130., 765.])
+            .with_maximized(
+                cfg!(feature = "screens") && std::env::var_os("CUTECURSOR_SCREEN_MAX").is_some(),
+            )
             .with_min_inner_size([850., 590.])
             .with_icon(IconData {
                 rgba: icon.into_raw(),

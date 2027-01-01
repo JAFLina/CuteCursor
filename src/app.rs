@@ -613,10 +613,20 @@ impl App {
                     .margin(9.),
             );
             ComboBox::from_id_salt("group")
-                .selected_text(&l[14 + self.group])
+                .selected_text(
+                    &l[if self.group == 7 {
+                        189
+                    } else {
+                        14 + self.group
+                    }],
+                )
                 .show_ui(u, |u| {
-                    for i in 0..7 {
-                        u.selectable_value(&mut self.group, i, &l[14 + i]);
+                    for i in 0..=7 {
+                        u.selectable_value(
+                            &mut self.group,
+                            i,
+                            &l[if i == 7 { 189 } else { 14 + i }],
+                        );
                     }
                 });
             u.selectable_value(&mut self.newest, false, &l[51]);
@@ -688,7 +698,7 @@ impl App {
                         });
                         u.small(format!(
                             "{}   ·   17 {}  {}",
-                            l[15 + g],
+                            l[if g == 6 { 189 } else { 15 + g }],
                             l[55].to_lowercase(),
                             self.db[i].tags
                         ));
@@ -726,6 +736,9 @@ impl App {
                 self.preview = false
             }
             crate::roles(u, l, &mut self.role);
+            // Preview the Windows Hand role without changing the role being edited.
+            let hover_link = self.role == 0 && self.db[i].base >= 34 && u.link(&l[85]).hovered();
+            let preview_role = if hover_link { 14 } else { self.role };
             let t = &mut self.db[i];
             let old = (t.border, t.ink, self.cfg.size);
             u.horizontal_wrapped(|u| {
@@ -737,15 +750,15 @@ impl App {
                 self.cache = None;
             }
             if self.cache.as_ref().is_none_or(|v| {
-                v.0 != i || v.1 != self.role || v.2.frames[0].width() != self.cfg.size
+                v.0 != i || v.1 != preview_role || v.2.frames[0].width() != self.cfg.size
             }) {
-                let clip = self.db[i].clip(self.role, self.cfg.size)?;
+                let clip = self.db[i].clip(preview_role, self.cfg.size)?;
                 let idx = clip.frame(c.input(|i| i.time));
                 let tex = texture(c, &clip.frames[idx]);
                 if clip.frames.len() > 1 {
                     c.request_repaint();
                 }
-                self.cache = Some((i, self.role, clip, idx, tex))
+                self.cache = Some((i, preview_role, clip, idx, tex))
             }
             let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
             let frame = clip.frame(c.input(|i| i.time));
@@ -1000,7 +1013,7 @@ impl App {
                             u.image((self.happy.as_ref().unwrap().id(), Vec2::splat(145.)));
                             u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
-                            u.label(format!("46 × 17   ·   {}", l[55]));
+                            u.label(format!("57 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
                         if let Some(v) = self.update_available.clone() {
@@ -1254,6 +1267,15 @@ impl eframe::App for App {
                     }
                 });
                 u.add_space(9.);
+                if self.page == 7 {
+                    if self.rx.is_some() {
+                        u.disable();
+                    }
+                    if let Err(e) = self.page(u, l) {
+                        self.note(c, format!("{e:#}"));
+                    }
+                    return;
+                }
                 ScrollArea::vertical()
                     .id_salt(self.page)
                     .auto_shrink([false, false])
@@ -1341,14 +1363,15 @@ impl eframe::App for App {
                     self.cfg.pet.look.gait = if step == 11 { 2 } else { 0 };
                     self.cfg.pet.look.accessory = 1;
                     self.cfg.pet.look.scarf = true;
-                    self.cfg.pet.look.effect = 2;
+                    self.cfg.pet.look.effect = if step == 9 { 6 } else { 2 };
+                    self.cfg.pet.look.radius = if step == 9 { 28 } else { 14 };
                     self.cfg.pet.look.pattern = 3;
                     self.cfg.pet.target = if step == 9 { 1 } else { 3 };
                     self.cfg.pet.size = if step == 9 { 64 } else { 112 };
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
                 }
                 if step == 8 {
-                    self.open(42);
+                    self.open(55);
                     self.role = 0
                 }
             }
@@ -1409,7 +1432,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 189);
+            assert_eq!(l.len(), 190);
             assert!(!l.iter().any(String::is_empty))
         }
     }

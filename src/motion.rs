@@ -652,7 +652,7 @@ fn pause_resume() -> Result<()> {
     let watch = flag.clone();
     std::fs::create_dir_all(crate::system::root())?;
     let mut pet = Pet::preset(2);
-    pet.look.effect = 3;
+    pet.look.effect = 6;
     pet.look.accessory = 1;
     pet.look.gait = 2;
     let run = start_with(pet, move || watch.load(Ordering::Relaxed))?;

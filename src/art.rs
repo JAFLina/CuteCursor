@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use image::RgbaImage;
-pub const NAMES: [&str; 46] = [
+pub const NAMES: [&str; 57] = [
     "White Cat",
     "Black Cat",
     "Orange Cat",
@@ -47,6 +47,17 @@ pub const NAMES: [&str; 46] = [
     "Calico",
     "Moon Rabbit",
     "Lime Croc",
+    "Pop Kitty",
+    "Orange Panic",
+    "LOL Bunny",
+    "Crush Cat",
+    "Cool Cat",
+    "Grumpy Bear",
+    "Wink Tabby",
+    "Loud Meow",
+    "Tiny Gasp",
+    "Blep Cat",
+    "Midnight Loaf",
 ];
 pub fn group(i: usize) -> usize {
     match i {
@@ -55,6 +66,7 @@ pub fn group(i: usize) -> usize {
         13..=17 => 2,
         18..=23 | 40 => 3,
         24..=28 => 4,
+        46.. => 6,
         _ => 5,
     }
 }
@@ -171,21 +183,20 @@ pub fn svg(body: &str) -> String {
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{body}</svg>")
 }
 pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 2])> {
-    let mut badge = face(i, f == 3 || r == 14);
-    if i >= 34 && matches!(r, 0 | 14) {
-        let marker = if r == 14 {
-            "M5 22V6Q10 0 15 6V13Q30 11 27 26L23 34H8L2 25Z"
-        } else {
-            "M3 3L10 30L16 18L30 12Z"
-        };
-        let body = format!(
-            "<g transform='translate(7 7) scale(.93)'>{badge}</g><path fill='white' stroke='#40263e' stroke-width='4' stroke-linejoin='round' d='{marker}'/>"
-        );
-        return Ok((
-            render_cursor(&body, n)?,
-            [if r == 14 { n / 10 } else { n * 3 / 100 }, n * 3 / 100],
-        ));
+    if i >= 34 && matches!(r, 0..=2 | 14) {
+        let mut body = crate::stickers::pose(i, r == 14);
+        if r == 1 {
+            body.push_str("<path d='M74 14Q77 0 90 6Q100 14 87 22V25M87 34h.1' stroke='white' stroke-width='10' stroke-linecap='round' fill='none'/><path d='M74 14Q77 0 90 6Q100 14 87 22V25M87 34h.1' stroke='#50384c' stroke-width='6' stroke-linecap='round' fill='none'/>");
+        }
+        if r == 2 {
+            body += &format!(
+                "<path transform='rotate({} 81 18)' d='M70 18A11 11 0 1 1 81 29' fill='none' stroke='#ed5587' stroke-width='7' stroke-linecap='round'/>",
+                f * 45
+            );
+        }
+        return Ok((render_cursor(&body, n)?, [n * 11 / 100; 2]));
     }
+    let mut badge = face(i, f == 3);
     if n <= 64 {
         badge = badge
             .replace("stroke-width='4'", "stroke-width='6'")
