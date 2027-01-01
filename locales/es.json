@@ -122,7 +122,7 @@
   "Tamaño objetivo",
   "Aplicar los 17",
   "Actualizar",
-  "Actualización instalada. Reinicia CuteCursor.",
+  "Actualización instalada. Reiniciando CuteCursor.",
   "Estilo",
   "Movimiento",
   "Efectos",
@@ -175,5 +175,5 @@
   "s",
   "Buscar actualizaciones al iniciar",
   "Más tarde",
-  "¿Descargar e instalar la actualización de GitHub? Después, reinicia CuteCursor."
+  "¿Instalar la actualización de GitHub? CuteCursor se reiniciará automáticamente. Guarda antes los cambios."
 ]

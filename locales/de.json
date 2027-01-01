@@ -122,7 +122,7 @@
   "Zielgröße",
   "Alle 17 anwenden",
   "Aktualisieren",
-  "Update installiert. CuteCursor neu starten.",
+  "Update installiert. CuteCursor startet neu.",
   "Aussehen",
   "Bewegung",
   "Effekte",
@@ -175,5 +175,5 @@
   "s",
   "Beim Start nach Updates suchen",
   "Später",
-  "Update von GitHub herunterladen und installieren? Starten Sie CuteCursor danach neu."
+  "Update von GitHub installieren? CuteCursor startet automatisch neu. Speichere zuerst deine Änderungen."
 ]

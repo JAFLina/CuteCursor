@@ -122,7 +122,7 @@
   "Taille cible",
   "Appliquer les 17",
   "Mettre à jour",
-  "Mise à jour installée. Redémarrez CuteCursor.",
+  "Mise à jour installée. Redémarrage de CuteCursor.",
   "Style",
   "Mouvement",
   "Effets",
@@ -175,5 +175,5 @@
   "s",
   "Rechercher les mises à jour au démarrage",
   "Plus tard",
-  "Télécharger et installer la mise à jour depuis GitHub ? Redémarrez ensuite CuteCursor."
+  "Installer la mise à jour depuis GitHub ? CuteCursor redémarrera automatiquement. Enregistrez vos modifications avant de continuer."
 ]

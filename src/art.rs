@@ -156,7 +156,13 @@ pub fn svg(body: &str) -> String {
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{body}</svg>")
 }
 pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 2])> {
-    role(r, f, n, &face(i, f == 3))
+    let mut badge = face(i, f == 3);
+    if n <= 64 {
+        badge = badge
+            .replace("stroke-width='4'", "stroke-width='6'")
+            .replace("stroke-width='3'", "stroke-width='5'");
+    }
+    role(r, f, n, &badge)
 }
 pub fn role(r: usize, f: usize, n: u32, badge: &str) -> Result<(RgbaImage, [u32; 2])> {
     let paths = [
@@ -188,7 +194,7 @@ pub fn role(r: usize, f: usize, n: u32, badge: &str) -> Result<(RgbaImage, [u32;
         _ => (50, 50),
     };
     let t = match r {
-        0..=2 | 14..=16 => "translate(30 30) scale(.7)",
+        0..=2 | 14..=16 => "translate(25 25) scale(.75)",
         6 => "translate(33 0) scale(.66)",
         3 => "translate(46 46) scale(.54)",
         _ => "translate(59 0) scale(.41)",
@@ -200,7 +206,7 @@ pub fn role(r: usize, f: usize, n: u32, badge: &str) -> Result<(RgbaImage, [u32;
         "none"
     };
     let mut body = format!(
-        "<g transform='{t}'>{}</g><g stroke-linejoin='round' stroke-linecap='round' fill='{fill}'><path stroke='#39273b' stroke-width='10' d='{p}'/><path stroke='white' stroke-width='4' d='{p}'/></g>",
+        "<g transform='{t}'>{}</g><g stroke-linejoin='round' stroke-linecap='round' fill='{fill}'><path stroke='#301e35' stroke-width='12' d='{p}'/><path stroke='white' stroke-width='4' d='{p}'/></g>",
         badge
     );
     if r == 2 || r == 3 {
@@ -209,8 +215,31 @@ pub fn role(r: usize, f: usize, n: u32, badge: &str) -> Result<(RgbaImage, [u32;
             f * 45
         )
     }
-    Ok((
-        render(svg(&body).as_bytes(), n)?,
-        [x * n / 100, y * n / 100],
-    ))
+    Ok((render_cursor(&body, n)?, [x * n / 100, y * n / 100]))
+}
+fn render_cursor(body: &str, n: u32) -> Result<RgbaImage> {
+    let source = svg(body);
+    if n > 128 {
+        return render(source.as_bytes(), n);
+    }
+    // Filter premultiplied channels so invisible pixels cannot darken edges.
+    let mut large = render(source.as_bytes(), n * 3)?;
+    for pixel in large.pixels_mut() {
+        let a = pixel[3] as u32;
+        for v in &mut pixel.0[..3] {
+            *v = ((*v as u32 * a + 127) / 255) as u8;
+        }
+    }
+    let mut out = image::imageops::resize(&large, n, n, image::imageops::FilterType::Lanczos3);
+    for pixel in out.pixels_mut() {
+        let a = pixel[3] as u32;
+        if a < 8 {
+            pixel.0 = [0; 4];
+            continue;
+        }
+        for v in &mut pixel.0[..3] {
+            *v = ((*v as u32 * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+    Ok(out)
 }

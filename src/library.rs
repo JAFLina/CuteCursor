@@ -79,19 +79,34 @@ impl Theme {
             ticks: vec![6; count],
         })
     }
+    pub fn cursor_file(&self, r: usize, n: u32) -> Result<Vec<u8>> {
+        let clip = self.clip(r, n)?;
+        if self.roles.contains_key(&r) || clip.frames.len() != 1 {
+            return Ok(clip.encode());
+        }
+        let mut images = vec![clip.encode()];
+        for size in [32, 40, 48, 56, 64, 80, 96, 128] {
+            if size != n {
+                images.push(self.clip(r, size)?.encode());
+            }
+        }
+        Ok(codec::multi_cur(&images))
+    }
     pub fn apply(&self, r: Option<usize>, n: u32) -> Result<()> {
         let mut files = vec![];
         for i in 0..17 {
             if r.is_none_or(|x| x == i) {
-                files.push((i, install(&self.clip(i, n)?)?))
+                files.push((i, install_bytes(self.cursor_file(i, n)?)?))
             }
         }
         system::apply(&self.name, &files)
     }
 }
 pub fn install(clip: &Clip) -> Result<PathBuf> {
-    let bytes = clip.encode();
-    codec::parse(&bytes)?;
+    install_bytes(clip.encode())
+}
+fn install_bytes(bytes: Vec<u8>) -> Result<PathBuf> {
+    let clip = codec::parse(&bytes)?;
     let ext = if clip.frames.len() > 1 { "ani" } else { "cur" };
     let path = system::root().join(format!("{}.{ext}", hex(&Sha256::digest(&bytes))));
     if !path.exists() || fs::read(&path)? != bytes {
@@ -145,6 +160,24 @@ mod tests {
             }
         }
         fs::remove_dir(p)?;
+        Ok(())
+    }
+    #[test]
+    fn gallery_sizes() -> Result<()> {
+        let t = Theme::builtin(0);
+        let b = t.cursor_file(0, 51)?;
+        assert_eq!(b[4], 9);
+        for (i, n) in [51, 32, 40, 48, 56, 64, 80, 96, 128]
+            .into_iter()
+            .enumerate()
+        {
+            let k = 6 + i * 16;
+            let single = t.clip(0, n)?.encode();
+            assert_eq!(b[k..k + 12], single[6..18]);
+            let p = u32::from_le_bytes(b[k + 12..k + 16].try_into()?) as usize;
+            assert_eq!(b[p..p + single.len() - 22], single[22..]);
+        }
+        assert_eq!(codec::parse(&b)?.frames[0].width(), 128);
         Ok(())
     }
     #[test]

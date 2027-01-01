@@ -73,23 +73,27 @@ fn verify(bytes: &[u8], manifest: &[u8]) -> Result<()> {
     );
     Ok(())
 }
-pub fn install(v: Version) -> Result<()> {
+pub fn install(v: Version) -> Result<std::path::PathBuf> {
     let base = format!("https://github.com/JAFLina/CuteCursor/releases/download/v{v}");
     let manifest = fetch(&format!("{base}/SHA256.txt"), 16384)?;
     let bytes = fetch(&format!("{base}/CuteCursor.exe"), 67108864)?;
-    verify(&bytes, &manifest)?;
     let exe = std::env::current_exe()?;
+    replace(&exe, &bytes, &manifest)?;
+    Ok(exe)
+}
+fn replace(exe: &std::path::Path, bytes: &[u8], manifest: &[u8]) -> Result<()> {
+    verify(bytes, manifest)?;
     let tmp = exe.with_extension(format!("{}.new", std::process::id()));
     let backup = exe.with_extension("previous.exe");
     let mut file = fs::File::create_new(&tmp)?;
     let result = (|| -> Result<()> {
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        verify(&fs::read(&tmp)?, &manifest)?;
-        fs::rename(&exe, &backup)?;
-        if let Err(e) = fs::rename(&tmp, &exe) {
-            fs::rename(&backup, &exe)?;
+        verify(&fs::read(&tmp)?, manifest)?;
+        fs::rename(exe, &backup)?;
+        if let Err(e) = fs::rename(&tmp, exe) {
+            fs::rename(&backup, exe)?;
             return Err(e.into());
         }
         Ok(())
@@ -124,4 +128,26 @@ fn offer_only_complete_newer_release() {
         release["tag_name"] = tag.into();
         assert!(newer_release(&release).unwrap().is_none());
     }
+}
+#[test]
+fn replace_and_launch() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("CuteCursor-restart-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let exe = dir.join("CuteCursor.exe");
+    fs::write(&exe, b"old")?;
+    let bytes = fs::read(std::env::current_exe()?)?;
+    assert!(replace(&exe, &bytes, b"bad").is_err());
+    assert_eq!(fs::read(&exe)?, b"old");
+    let manifest = format!("{:x}  CuteCursor.exe", Sha256::digest(&bytes));
+    replace(&exe, &bytes, manifest.as_bytes())?;
+    assert_eq!(fs::read(exe.with_extension("previous.exe"))?, b"old");
+    let child = Command::new(&exe).arg("--list").output()?;
+    assert!(
+        child.status.success()
+            && String::from_utf8_lossy(&child.stdout).contains("replace_and_launch")
+    );
+    fs::remove_file(exe.with_extension("previous.exe"))?;
+    fs::remove_file(exe)?;
+    fs::remove_dir(dir)?;
+    Ok(())
 }

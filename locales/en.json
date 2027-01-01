@@ -122,7 +122,7 @@
   "Target size",
   "Apply all 17",
   "Update",
-  "Update installed. Restart CuteCursor.",
+  "Update installed. Restarting CuteCursor.",
   "Look",
   "Motion",
   "Effects",
@@ -175,5 +175,5 @@
   "s",
   "Check for updates at startup",
   "Later",
-  "Download and install the update from GitHub? Restart CuteCursor after installation."
+  "Install the update from GitHub? CuteCursor will restart automatically. Save your edits first."
 ]

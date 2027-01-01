@@ -34,7 +34,7 @@ Section
  CreateShortcut "$DESKTOP\CuteCursor.lnk" "$INSTDIR\CuteCursor.exe"
  CreateShortcut "$SMPROGRAMS\CuteCursor.lnk" "$INSTDIR\CuteCursor.exe"
  WriteRegStr HKCU "${KEY}" "DisplayName" "CuteCursor"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.2"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.3"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\CuteCursor.exe"
  WriteRegStr HKCU "${KEY}" "UninstallString" '$\"$INSTDIR\Uninstall-CuteCursor.exe$\"'
 SectionEnd

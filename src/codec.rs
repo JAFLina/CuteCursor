@@ -53,6 +53,20 @@ pub fn cur(im: &RgbaImage, h: [u32; 2]) -> Vec<u8> {
     v.extend(mask);
     v
 }
+// Each CUR directory entry carries its own pixel hotspot and absolute DIB offset.
+pub fn multi_cur(images: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = vec![0, 0, 2, 0, images.len() as u8, 0];
+    let mut offset = 6 + 16 * images.len();
+    for im in images {
+        out.extend(&im[6..18]);
+        put(&mut out, offset as u32);
+        offset += im.len() - 22;
+    }
+    for im in images {
+        out.extend(&im[22..]);
+    }
+    out
+}
 fn chunk(tag: &[u8], d: &[u8]) -> Vec<u8> {
     let mut v = tag.to_vec();
     put(&mut v, d.len() as u32);

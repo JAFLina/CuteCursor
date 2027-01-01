@@ -90,7 +90,7 @@ enum Event {
     Edit(codec::Clip),
     Info(String),
     Update(Option<semver::Version>),
-    Installed,
+    Installed(std::path::PathBuf),
 }
 fn background_check(
     check: impl FnOnce() -> Result<Option<semver::Version>> + Send + 'static,
@@ -110,7 +110,7 @@ pub struct App {
     styled: Option<(bool, [u8; 3])>,
     pending: bool,
     update_available: Option<semver::Version>,
-    installed: bool,
+    installed: Option<std::path::PathBuf>,
     startup_check: Option<Receiver<Option<semver::Version>>>,
     offer: bool,
     cfg: Config,
@@ -219,7 +219,7 @@ impl App {
             styled: None,
             pending: false,
             update_available: None,
-            installed: false,
+            installed: None,
             startup_check: None,
             offer: false,
             cfg,
@@ -275,10 +275,7 @@ impl App {
     }
     fn install_update(&mut self, c: &Context, v: semver::Version) {
         self.offer = false;
-        self.job(c, move || {
-            crate::updater::install(v)?;
-            Ok(Event::Installed)
-        })
+        self.job(c, move || Ok(Event::Installed(crate::updater::install(v)?)))
     }
     fn update_prompt(&mut self, c: &Context, l: &[String]) {
         if let Some(rx) = &self.startup_check {
@@ -409,8 +406,8 @@ impl App {
             }
             Event::Edit(clip) => self.editor.load(clip)?,
             Event::Import(t) => self.add(c, t)?,
-            Event::Installed => {
-                self.installed = true;
+            Event::Installed(path) => {
+                self.installed = Some(path);
                 self.update_available = None;
                 return Ok(l[123].clone());
             }
@@ -961,9 +958,8 @@ impl App {
                             u.label(format!("34 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
-                        if self.installed {
-                            u.label(&l[123]);
-                        } else if let Some(v) = self.update_available.clone() {
+                        if let Some(v) = self.update_available.clone() {
+                            u.label(&l[176]);
                             if u.button(format!("{} · v{v}", l[122])).clicked() {
                                 self.install_update(&c, v)
                             }
@@ -999,6 +995,9 @@ impl App {
         }
         self.hide = false;
         Ok(())
+    }
+    pub fn restart_path(&self) -> Option<std::path::PathBuf> {
+        self.installed.clone()
     }
     pub fn hidden(&self) -> bool {
         self.hide
@@ -1077,6 +1076,12 @@ impl eframe::App for App {
                     .unwrap_or_else(|e| format!("{e:#}"));
                 self.note(c, s)
             }
+        }
+        if self.installed.is_some() {
+            self.hide = false;
+            c.send_viewport_cmd(ViewportCommand::Close);
+            c.request_repaint();
+            return;
         }
         if let Some(t) = &self.tray {
             if self.cfg.tray && c.input(|i| i.viewport().minimized == Some(true)) {

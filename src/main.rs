@@ -89,6 +89,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             light = false;
             show(state.clone(), false)?;
         }
+        let restart = state.borrow().restart_path();
+        if let Some(path) = restart {
+            drop(state);
+            std::process::Command::new(path).spawn()?;
+            break;
+        }
         hide = state.borrow().hidden();
         if !hide {
             break;
@@ -143,10 +149,14 @@ fn export_assets() -> anyhow::Result<()> {
         let dir = path.join(name);
         std::fs::create_dir_all(&dir)?;
         for (r, key) in system::KEYS.iter().enumerate() {
-            let clip = library::Theme::builtin(i).clip(r, 48)?;
-            let ext = if clip.frames.len() > 1 { "ani" } else { "cur" };
+            let bytes = library::Theme::builtin(i).cursor_file(r, 48)?;
+            let ext = if bytes.starts_with(b"RIFF") {
+                "ani"
+            } else {
+                "cur"
+            };
             let file = dir.join(format!("{key}.{ext}"));
-            std::fs::write(&file, clip.encode())?;
+            std::fs::write(&file, bytes)?;
             system::validate(&file)?;
         }
     }
