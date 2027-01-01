@@ -1,0 +1,56 @@
+name: Publish CuteCursor 2.0.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.0.2.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/014894a1914ce65fc2e935c35ea4146ede5c0218' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/94c8d339d05591241d2144ff24201e3d49ce6fbe' > CuteCursor-Portable-x64.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          3846c00fcbebab99e352927e6a21ca64f7e07eea4e2773fd50c9eccfa6bbeb40  CuteCursor-Portable-x64.zip
+          f3fbcdb309d246c23a542e4fed44484617c75f6e1a151382db074dbb23be2e41  CuteCursor-Setup-x64.exe
+          2c2e3ae871cb8b6b4bd884df5c813278908de1d68e411185d454618d5ced0312  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 🐾 Меньше расход памяти
+
+          * При запуске в трее графический движок загружается только при открытии окна.
+          * Сворачивание в трей освобождает графические ресурсы и сохраняет состояние редактора.
+          * У живого питомца и превью ограничен кэш кадров. Галерея загружает картинки по мере просмотра.
+
+          В тесте без активного питомца на одном компьютере с Windows 11 расход памяти снизился с 252,8 до 100,8 МиБ в окне и с 236,3 до 12,6 МиБ при запуске сразу в трей. [Условия измерения](https://github.com/JAFLina/CuteCursor/blob/v2.0.2/TESTING.md).
+
+          **Обновление с 2.0.1** · При запуске выберите «Обновить» или откройте «О программе → GitHub · Проверить обновления». После проверки SHA-256 полностью закройте CuteCursor через трей и запустите снова.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.2/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.2/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Кастомизация питомца](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.0.2/docs/customize.png)
+          NOTES
+          gh release create v2.0.2 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe SHA256.txt --target d560624b3da0a904056c53be2d26280a4caf37e1 --latest --title 'CuteCursor 2.0.2 · Оптимизация памяти 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.0.2
+          mkdir check
+          gh release download v2.0.2 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
