@@ -1,0 +1,57 @@
+name: Publish CuteCursor 2.1.5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.5.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/2db709d7fb1d33c1a3f564f40c20dec66de87f86' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/88b2e47cd12e784f3ea7dbabaefe656857e8f39a' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/b9d916eb5b4b0354cc970547df7d43690723ccb5' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          dc07465771504ebc58680614d096f12a87b43c2f330986ae0d65d177f1cd5047  CuteCursor-Memes.zip
+          f90e7012d903a05738cf3ecc694dac78c672d9b08d67267cbce06ccf7f5eb3a4  CuteCursor-Portable-x64.zip
+          c0278d9c25acfc4761a2fbcce58d14598832c7e4a360c1b6ec898304ce9aaf1e  CuteCursor-Setup-x64.exe
+          b89c3416a0509a2747f87ee38a29491f9488aa7b586511741666898709036b0c  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Питомец вместо указателя
+          
+          В «Кастомизация → Цель» включите «Питомец вместо указателя». Если питомец ещё не активен, нажмите «Включить движение». Точка исчезнет, а центр зверька станет местом клика на обычном указателе и ссылках. В «Движении» назначьте разные реакции левой и правой кнопкам. Например, выберите Happy Cat и Punch Cat. Погоня за целью, автоматический сон и след доступны при выключенном переключателе.
+          
+          В «Настройках» или «Кастомизация → Движение» выберите общий звук клика. Доступны «Пузырёк», «Щелчок», «Капля», «Звон», «Стук» и «Ам». По умолчанию звук выключен.
+          
+          При первом закрытии крестиком выберите, оставлять ли приложение в трее. Если сворачивание уже включено, окно сразу скроется. Изменить выбор можно в настройках. Для полного выхода нажмите правой кнопкой на значок и выберите «Выход». После выхода останется спокойная поза без звука и реакций.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.5/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.5/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.1.5/docs/dancers.gif)
+          NOTES
+          gh release create v2.1.5 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target 8442f91bab89c1f313ab6c6453a54906d88f2895 --latest --title 'CuteCursor 2.1.5 · Питомец вместо указателя, звуки клика и трей 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.1.5
+          mkdir check
+          gh release download v2.1.5 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
