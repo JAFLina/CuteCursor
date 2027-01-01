@@ -36,6 +36,14 @@ impl Pet {
     pub fn preset(i: usize) -> Self {
         Self {
             animal: Some(i),
+            look: crate::studio::Studio {
+                left: if i >= crate::dancers::PET {
+                    4 + i - crate::dancers::PET
+                } else {
+                    1
+                },
+                ..Default::default()
+            },
             fur: crate::chase::fur(i),
             offset: 8,
             ..Default::default()
@@ -65,6 +73,7 @@ impl Pet {
             && a.pattern == b.pattern
             && a.scarf == b.scarf
             && a.accent == b.accent
+            && a.head == b.head
             && a.eyes == b.eyes
             && a.width == b.width
             && a.line == b.line
@@ -150,7 +159,7 @@ fn bounded_frames() -> Result<()> {
     let mut p = Pet::preset(34);
     p.size = 112;
     let mut frames = Frames::default();
-    for id in 0..76 {
+    for id in 0..148 {
         assert_eq!(frames.get(&p, id)?.len(), 112 * 112 * 4);
         assert!(frames.0.len() <= 12);
     }
@@ -368,7 +377,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                         if left || right {
                             action = if left { p.look.left } else { p.look.right };
                         }
-                        let stage = press.tick(left || right);
+                        let stage = press.reaction(left || right, action);
                         if active {
                             let dt = last.elapsed().as_secs_f32().min(0.06);
                             last = std::time::Instant::now();
@@ -512,6 +521,9 @@ pub struct Press {
     start: Option<std::time::Instant>,
 }
 impl Press {
+    pub fn reaction(&mut self, down: bool, action: usize) -> Option<usize> {
+        self.tick(down).filter(|_| down || action < 4)
+    }
     pub fn tick(&mut self, down: bool) -> Option<usize> {
         if down && !self.down {
             self.start = Some(std::time::Instant::now())

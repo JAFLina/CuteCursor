@@ -25,10 +25,24 @@ pub fn coat(i: usize) -> [u8; 3] {
 
 // Normal loop 0..12, sleeping and strike frames use the standard chase indices.
 pub fn pose(p: &Pet, id: usize, link: bool) -> String {
-    let k = p.animal.unwrap() - PET;
+    draw(p, id, link, p.animal.unwrap() - PET)
+}
+pub fn interactive(p: &Pet, id: usize) -> String {
+    draw(p, id, false, if id >= 76 { (id - 76) / 12 } else { 6 })
+}
+fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
+    let species = p.animal.unwrap();
+    let skin = species.saturating_sub(PET);
+    let head = hex(p.look.head.unwrap_or(p.fur));
     let sleep = matches!(id, 50 | 51);
-    let hit = id >= 52;
-    let f = id % 12;
+    let hit = (52..76).contains(&id);
+    let f = if id >= 76 {
+        (id - 76) % 12
+    } else if k == 6 {
+        if id < 48 { id % 6 * 2 } else { 0 }
+    } else {
+        id % 12
+    };
     let angle = f as f32 * std::f32::consts::TAU / 12.;
     let wave = angle.sin();
     let beat = (1. - angle.cos()) / 2.;
@@ -43,11 +57,16 @@ pub fn pose(p: &Pet, id: usize, link: bool) -> String {
     let accent = hex(p.look.accent);
     let patch = [
         "#b98465", "#927269", "#74565a", "#db996a", "#908183", "#ad988a",
-    ][k];
+    ][skin];
+    let shade = p
+        .look
+        .head
+        .map(|rgb| hex(rgb.map(|c| (c as u16 * 3 / 4) as u8)));
+    let patch = shade.as_deref().unwrap_or(patch);
     let tilt = if sleep {
         9.
     } else {
-        wave * [6., 6., 9., 5., 8., 6.][k]
+        wave * [6., 6., 9., 5., 8., 6., 3.][k]
     };
     let y = if sleep {
         6.
@@ -102,24 +121,32 @@ pub fn pose(p: &Pet, id: usize, link: bool) -> String {
         _ => 0.92,
     };
     s += &format!(
-        "<g transform='translate(50 {}) rotate({tilt}) scale({zoom}) translate(-50 -40)'>",
+        "<g fill='{head}' transform='translate(50 {}) rotate({tilt}) scale({zoom}) translate(-50 -40)'>",
         if k == 3 { 46 } else { 40 }
     );
-    s += "<path d='M16 35L12 9Q14 5 35 19Q50 15 65 19L87 7L84 34C104 85 -4 85 16 35Z'/>";
-    s += &format!(
-        "<path fill='{patch}' stroke='none' d='M15 12L37 21Q34 40 16 38ZM85 11L67 21Q66 37 83 38Z'/><path fill='#ffb1b8' stroke='none' d='M19 17L28 22L20 26ZM81 17L72 22L80 26Z'/>"
-    );
-    if matches!(k, 1 | 5) {
+    if species < PET {
+        let ears = crate::chase::ears(species);
+        let features = crate::chase::features(species);
         s += &format!(
-            "<path fill='{patch}' stroke='none' d='M23 27Q50 10 77 27L64 36L50 28L36 36Z'/><path d='M39 21l2 5M50 20v6M61 21l-2 5'/>"
+            "<g transform='translate(50 42) scale(1.22 .91)'>{ears}</g><ellipse cx='50' cy='43' rx='35' ry='27'/><g transform='translate(50 40) scale(1.45 1.15)' stroke='none'>{features}</g>"
         );
+    } else {
+        s += "<path d='M16 35L12 9Q14 5 35 19Q50 15 65 19L87 7L84 34C104 85 -4 85 16 35Z'/>";
+        s += &format!(
+            "<path fill='{patch}' stroke='none' d='M15 12L37 21Q34 40 16 38ZM85 11L67 21Q66 37 83 38Z'/><path fill='#ffb1b8' stroke='none' d='M19 17L28 22L20 26ZM81 17L72 22L80 26Z'/>"
+        );
+        if matches!(skin, 1 | 5) {
+            s += &format!(
+                "<path fill='{patch}' stroke='none' d='M23 27Q50 10 77 27L64 36L50 28L36 36Z'/><path d='M39 21l2 5M50 20v6M61 21l-2 5'/>"
+            );
+        }
     }
     s += &format!(
         "<g transform='translate(50 34) scale(.8)'>{}</g>",
         p.look.markings()
     );
     let closed = sleep
-        || (k == 0 && f.is_multiple_of(2))
+        || (k == 0 && (id >= 76 || f.is_multiple_of(2)))
         || (k == 1 && f.is_multiple_of(4))
         || (k == 5 && matches!(f, 4 | 5 | 10 | 11))
         || (hit && p.look.emotions);
@@ -147,7 +174,7 @@ pub fn pose(p: &Pet, id: usize, link: bool) -> String {
     s += "<path fill='#eb8e92' stroke='none' d='M45 43Q50 41 55 43L50 48Z'/>";
     if sleep {
         s += "<path fill='none' d='M44 51q6 4 12 0'/>";
-    } else if k == 0 && f.is_multiple_of(2) {
+    } else if k == 0 && (id >= 76 || f.is_multiple_of(2)) {
         s += "<ellipse cx='50' cy='55' rx='22' ry='19' fill='#672f38'/><path stroke='none' fill='#ff8599' d='M35 64Q50 53 65 64Q51 80 35 64Z'/>";
     } else if k == 1 {
         let h = [2, 7, 11, 5, 2, 6, 9, 3, 2, 4, 8, 4][f];
@@ -260,6 +287,36 @@ fn sheet() -> anyhow::Result<()> {
             0,
             image::Delay::from_numer_denom_ms(100, 1),
         ))?;
+    }
+    Ok(())
+}
+#[test]
+fn reactions_for_every_pet() -> anyhow::Result<()> {
+    for i in 0..END {
+        let mut p = Pet::preset(i);
+        let mut runner = crate::chase::Chase::default();
+        let rest = crate::chase::frame(&p, 48, 64, false)?;
+        p.look.head = Some([120, 180, 254]);
+        assert_ne!(rest, crate::chase::frame(&p, 48, 64, false)?);
+        for action in 4..=9 {
+            p.look.left = action;
+            assert!(p.valid());
+            let mut press = crate::motion::Press::default();
+            let id = runner
+                .animate((0., 0.), 0.04, &p, press.reaction(true, action), action)
+                .2;
+            assert_eq!((id - 76) / 12, action - 4);
+            assert_ne!(
+                crate::chase::frame(&p, id, 64, false)?,
+                crate::chase::frame(&p, 48, 64, false)?
+            );
+            assert!(
+                runner
+                    .animate((0., 0.), 0.04, &p, press.reaction(false, action), action)
+                    .2
+                    < 76
+            );
+        }
     }
     Ok(())
 }

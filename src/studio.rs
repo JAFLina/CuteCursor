@@ -10,6 +10,7 @@ pub struct Studio {
     pub pattern: usize,
     pub scarf: bool,
     pub accent: [u8; 3],
+    pub head: Option<[u8; 3]>,
     pub eyes: Option<[u8; 3]>,
     pub line: [u8; 3],
     pub width: u32,
@@ -36,6 +37,7 @@ impl Default for Studio {
             pattern: 0,
             scarf: false,
             accent: [250, 107, 151],
+            head: None,
             eyes: None,
             line: [255; 3],
             width: 2,
@@ -66,8 +68,8 @@ impl Studio {
             && self.pattern <= 3
             && self.width <= 5
             && self.gait <= 3
-            && self.left <= 3
-            && self.right <= 3
+            && self.left <= 9
+            && self.right <= 9
             && (1..=15).contains(&self.sleep)
             && self.effect <= 7
             && self.games.len() <= 1024

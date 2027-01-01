@@ -16,6 +16,7 @@ pub(super) struct Play {
     pub(super) details: usize,
     last_change: f64,
     action: usize,
+    expanded: bool,
     demo: Option<(f64, usize)>,
     trail: crate::studio::Trail,
     sprite: Option<(usize, [u8; 3], u32, TextureHandle)>,
@@ -202,6 +203,11 @@ impl App {
             if self.tray.is_some() && u.button(&l[36]).clicked() {
                 self.hide = true;
             }
+            if u.button(&l[if self.play.expanded { 191 } else { 190 }])
+                .clicked()
+            {
+                self.play.expanded = !self.play.expanded;
+            }
             if let Some(active) = &self.play.active {
                 let name = chase::name(active.animal.unwrap_or(34));
                 u.label(format!("{} · {} · {}", l[106], name, l[104]));
@@ -214,7 +220,11 @@ impl App {
             self.note(&c, l[119].clone());
             return Ok(());
         }
-        let panel = (u.available_height() - 215.).clamp(195., 610.);
+        let room = u.available_height();
+        let max = (room - 200.).clamp(195., 680.);
+        let small = (room * 0.42).clamp(220., 340.).min(max);
+        let t = c.animate_bool_with_time(Id::new("expand_preview"), self.play.expanded, 0.28);
+        let panel = small + (max - small) * t;
         let p = &mut self.cfg.pet;
         let before = p.clone();
         let title = chase::name(p.animal.unwrap_or(34)).to_owned();
@@ -302,6 +312,13 @@ impl App {
                                     match self.play.details {
                                         0 => {
                                             palette(u, &l[94], &mut p.fur);
+                                            let mut split = look.head.is_some();
+                                            if toggle(u, &mut split, &l[192]) {
+                                                look.head = split.then_some(p.fur);
+                                            }
+                                            if let Some(color) = &mut look.head {
+                                                palette(u, &l[193], color);
+                                            }
                                             palette(u, &l[141], &mut look.accent);
                                             let mut custom = look.eyes.is_some();
                                             if toggle(u, &mut custom, &l[169]) {
@@ -374,7 +391,16 @@ impl App {
                                             })
                                             .inner;
                                         options(u, value, &l[151..155]);
-                                        if test || *value != old {
+                                        u.horizontal_wrapped(|u| {
+                                            for i in crate::dancers::PET..crate::dancers::END {
+                                                u.selectable_value(
+                                                    value,
+                                                    4 + i - crate::dancers::PET,
+                                                    chase::name(i),
+                                                );
+                                            }
+                                        });
+                                        if test || (*value != old && *value < 4) {
                                             self.play.demo = Some((now, *value));
                                         }
                                     }
@@ -543,8 +569,7 @@ impl App {
                             Color32::WHITE,
                         );
                     }
-                    if (p.animal.is_some_and(|i| i >= crate::dancers::PET)
-                        || section != 0
+                    if (section != 0
                         || res.hovered()
                         || self.play.demo.is_some()
                         || now - self.play.last_change < 0.7)
@@ -578,10 +603,10 @@ impl App {
                         };
                         self.play.demo = None;
                     }
-                    let mut stage = self.play.press.tick(pressed);
+                    let mut stage = self.play.press.reaction(pressed, self.play.action);
                     if let Some((start, action)) = self.play.demo {
                         let age = now - start;
-                        if age < 0.52 {
+                        if age < if action >= 4 { 1.0 } else { 0.52 } {
                             stage = Some(if age < 0.09 {
                                 0
                             } else if age < 0.4 {
@@ -626,11 +651,7 @@ impl App {
                             self.play.action,
                         );
                         if section == 0 && !res.hovered() && stage.is_none() {
-                            id = if p.animal.is_some_and(|i| i >= crate::dancers::PET) {
-                                (now * p.speed as f64 * 0.12) as usize % 12
-                            } else {
-                                48
-                            };
+                            id = 48;
                             x = arena.center().x;
                             y = arena.center().y - p.size as f32 * 0.22;
                         }

@@ -1,12 +1,20 @@
 ![CuteCursor — маленькие зверьки для Windows](docs/banner.svg)
 
-# CuteCursor 2.1.2 🐾
+# CuteCursor 2.1.3 🐾
 
 **63 темы · 1071 системный курсор · 41 интерактивный питомец**
 
-[Скачать пак «Мемы» отдельно](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.2/CuteCursor-Memes.zip)
+[Скачать пак «Мемы» отдельно](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.3/CuteCursor-Memes.zip)
 
 
+
+## Реакции на нажатие
+
+В «Кастомизация → Движение» выберите реакцию для каждой кнопки мыши. Например, назначьте кролику Happy Cat на левую кнопку и Punch Cat на правую. Удерживайте кнопку над превью, затем отпустите её. Питомец сразу вернётся к обычному поведению. Настройки сохраняются отдельно для каждого из 41 питомца.
+
+В разделе «Облик» включите «Отдельный цвет головы». Чтобы голова снова повторяла основной цвет, выключите эту настройку. Над галереей можно плавно увеличить и уменьшить превью.
+
+Для интерактивных реакций оставьте CuteCursor в трее. Автономные файлы ANI из галереи продолжают проигрываться по кругу.
 
 ## Шесть анимированных котов
 
@@ -26,7 +34,7 @@
 
 Выберите одного из **41 питомца** для Windows. Кролик прыгает за мячиком, кот ловит звёздочку лапой, а когда мышь останавливается, зверёк засыпает. В версии 2.0 можно собрать свой образ, назначить реакции на клики и добавить след из сердечек или лапок.
 
-**[Скачать установщик x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.2/CuteCursor-Setup-x64.exe)** · **[Скачать Portable x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.2/CuteCursor-Portable-x64.zip)** · [Что нового](https://github.com/JAFLina/CuteCursor/releases/tag/v2.1.2)
+**[Скачать установщик x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.3/CuteCursor-Setup-x64.exe)** · **[Скачать Portable x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.3/CuteCursor-Portable-x64.zip)** · [Что нового](https://github.com/JAFLina/CuteCursor/releases/tag/v2.1.3)
 
 **Переход с 1.3.0 или 2.0.0** · Один раз откройте «О программе → GitHub · Проверить обновления → Обновить» и перезапустите приложение. Начиная с 2.0.1 проверка выполняется при запуске.
 

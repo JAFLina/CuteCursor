@@ -33,6 +33,8 @@ fn locale(i: usize) -> Vec<String> {
 }
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Config {
+    #[serde(default)]
+    click_reactions: bool,
     #[serde(default = "check_by_default")]
     check_updates: bool,
     #[serde(default)]
@@ -61,6 +63,7 @@ impl Default for Config {
     fn default() -> Self {
         let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 1023;
         Self {
+            click_reactions: true,
             check_updates: true,
             saved_pets: Default::default(),
             active_pet: None,
@@ -150,6 +153,19 @@ impl App {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        if !cfg.click_reactions {
+            for pet in std::iter::once(&mut cfg.pet)
+                .chain(cfg.active_pet.iter_mut())
+                .chain(cfg.saved_pets.values_mut())
+            {
+                if let Some(i @ crate::dancers::PET..crate::dancers::END) = pet.animal
+                    && pet.look.left == 1
+                {
+                    pet.look.left = 4 + i - crate::dancers::PET;
+                }
+            }
+            cfg.click_reactions = true;
+        }
         cfg.lang = cfg.lang.min(4);
         cfg.size = cfg.size.clamp(24, 128);
         let mut db: Vec<_> = (0..art::NAMES.len()).map(Theme::builtin).collect();
@@ -1434,7 +1450,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 190);
+            assert_eq!(l.len(), 194);
             assert!(!l.iter().any(String::is_empty))
         }
     }

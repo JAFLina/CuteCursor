@@ -25,13 +25,58 @@ pub fn fur(i: usize) -> [u8; 3] {
 pub fn portrait(p: &Pet) -> String {
     pose(p, 48)
 }
+pub fn ears(i: usize) -> String {
+    let ear = match i {
+        8..=12 | 34 => "M-18 -9C-31 -48 -10 -54 -6 -13Z",
+        13 | 14 | 18 | 0..=7 | 33 => "M-22 -8L-22 -30Q-21 -35 -4 -16Z",
+        15 | 16 | 25 => "M-12 -14Q-39 -21 -26 11Q-17 17 -12 -14",
+        21 => "M-23 5L-29 -11L-21 -10L-21 -21L-10 -16L-6 -26L0 -14",
+        22 | 29 => "M-18 -8L-26 -31L-18 -26L-14 -36L-10 -12",
+        31 => "M-20 -6Q-37 -25 -29 -5Q-40 1 -27 4Q-35 16 -18 9",
+        32 => "M-21 -8C-32 -30 -4 -30 -6 -11Z",
+        _ => "M-20 -4C-39 -21 -10 -36 -8 -12Z",
+    };
+    let mut ears = format!("<path d='{ear}'/><path transform='scale(-1 1)' d='{ear}'/>");
+    if matches!(i, 0..=7 | 13 | 14 | 18 | 33) {
+        ears += "<path fill='#f4a79a' stroke='none' d='M-19 -15L-19 -25L-10 -18ZM19 -15L19 -25L10 -18Z'/>"
+    }
+    if i == 27 {
+        ears = ears.replace("<path ", "<path fill='#473844' stroke='#473844' ")
+    }
+    if matches!(i, 8..=12 | 34) {
+        ears += "<path stroke='#f7b3b1' stroke-width='4' d='M-14 -19L-17 -34M14 -19L17 -34'/>"
+    }
+    ears
+}
+pub fn features(i: usize) -> &'static str {
+    match i {
+        13 | 14 => "<path fill='#fff0d6' d='M-16 6Q-2 2 0 -18Q4 1 17 6Q10 19 -16 6'/>",
+        18 => "<path fill='#fff0d6' d='M-17 1L0 9L25 -4Q21 20 0 16Z'/>",
+        24 => "<path fill='#ffedda' d='M-14 3L0 -16L14 3L12 12H-12Z'/>",
+        26 => "<path stroke='#743f26' stroke-width='3' d='M-13 -6h6M8 -6h6'/>",
+        19 | 27 => {
+            "<g fill='#473844'><ellipse cx='-10' cy='-1' rx='7' ry='9'/><ellipse cx='10' cy='-1' rx='7' ry='9'/></g>"
+        }
+        2 | 23 => "<path stroke='#c87432' stroke-width='3' d='M-4 -18v5M2 -18v7M8 -17v5'/>",
+        7 => {
+            "<path fill='#fa567c' d='M-5 -19Q1 -24 7 -19L1 -10Z'/><path stroke='#6c995f' d='M-2 -23L1 -20L4 -23'/>"
+        }
+        11 => {
+            "<path fill='#ff8d35' d='M-6 -21L3 -21L5 -12Z'/><path stroke='#75b45f' d='M-5 -25L-1 -21L1 -25'/>"
+        }
+        30 | 33 => "<path fill='#ffe087' d='M-3 -15L3 -32L9 -15Z'/>",
+        15 | 25 => "<circle cx='11' cy='-6' r='11' fill='#b57955'/>",
+        _ => "",
+    }
+}
 fn pose(p: &Pet, id: usize) -> String {
     let i = p.animal.unwrap();
-    if i >= crate::dancers::PET {
-        return crate::dancers::pose(p, id, false);
+    if i >= crate::dancers::PET || id >= 76 {
+        return crate::dancers::interactive(p, id);
     }
-    let [r, g, b] = p.fur;
-    let f = format!("#{r:02x}{g:02x}{b:02x}");
+    let [r, g, b] = p.look.head.unwrap_or(p.fur);
+    let head = crate::studio::hex([r, g, b]);
+    let f = crate::studio::hex(p.fur);
     let attack = id >= 52;
     let stage = id.saturating_sub(52) % 3;
     let id = if attack { (id - 52) / 3 * 6 } else { id };
@@ -74,26 +119,7 @@ fn pose(p: &Pet, id: usize) -> String {
     } else {
         54. - lift
     };
-    let ear = match i {
-        8..=12 | 34 => "M-18 -9C-31 -48 -10 -54 -6 -13Z",
-        13 | 14 | 18 | 0..=7 | 33 => "M-22 -8L-22 -30Q-21 -35 -4 -16Z",
-        15 | 16 | 25 => "M-12 -14Q-39 -21 -26 11Q-17 17 -12 -14",
-        21 => "M-23 5L-29 -11L-21 -10L-21 -21L-10 -16L-6 -26L0 -14",
-        22 | 29 => "M-18 -8L-26 -31L-18 -26L-14 -36L-10 -12",
-        31 => "M-20 -6Q-37 -25 -29 -5Q-40 1 -27 4Q-35 16 -18 9",
-        32 => "M-21 -8C-32 -30 -4 -30 -6 -11Z",
-        _ => "M-20 -4C-39 -21 -10 -36 -8 -12Z",
-    };
-    let mut ears = format!("<path d='{ear}'/><path transform='scale(-1 1)' d='{ear}'/>");
-    if matches!(i, 0..=7 | 13 | 14 | 18 | 33) {
-        ears += "<path fill='#f4a79a' stroke='none' d='M-19 -15L-19 -25L-10 -18ZM19 -15L19 -25L10 -18Z'/>"
-    }
-    if i == 27 {
-        ears = ears.replace("<path ", "<path fill='#473844' stroke='#473844' ")
-    }
-    if matches!(i, 8..=12 | 34) {
-        ears += "<path stroke='#f7b3b1' stroke-width='4' d='M-14 -19L-17 -34M14 -19L17 -34'/>"
-    }
+    let ears = ears(i);
     let base = if sleep {
         70.
     } else if rest {
@@ -161,7 +187,7 @@ fn pose(p: &Pet, id: usize) -> String {
         scene += "<ellipse cx='47' cy='67' rx='12' ry='17' fill='#fff1db' stroke='none'/><path fill='none' stroke-width='8' d='M28 58L39 66M66 58L56 66'/>"
     }
     scene += &format!(
-        "<g transform='translate({} {y})'>",
+        "<g fill='{head}' stroke='{head}' transform='translate({} {y})'>",
         if sleep { 36 } else { x }
     );
     if p.look.scarf && !sleep {
@@ -182,25 +208,7 @@ fn pose(p: &Pet, id: usize) -> String {
     if !back {
         let shift = if side || rest { -5 } else { 0 };
         scene += &format!("<g transform='translate({shift} 2)' stroke='none'>");
-        scene += match i {
-            13 | 14 => "<path fill='#fff0d6' d='M-16 6Q-2 2 0 -18Q4 1 17 6Q10 19 -16 6'/>",
-            18 => "<path fill='#fff0d6' d='M-17 1L0 9L25 -4Q21 20 0 16Z'/>",
-            24 => "<path fill='#ffedda' d='M-14 3L0 -16L14 3L12 12H-12Z'/>",
-            26 => "<path stroke='#743f26' stroke-width='3' d='M-13 -6h6M8 -6h6'/>",
-            19 | 27 => {
-                "<g fill='#473844'><ellipse cx='-10' cy='-1' rx='7' ry='9'/><ellipse cx='10' cy='-1' rx='7' ry='9'/></g>"
-            }
-            2 | 23 => "<path stroke='#c87432' stroke-width='3' d='M-4 -18v5M2 -18v7M8 -17v5'/>",
-            7 => {
-                "<path fill='#fa567c' d='M-5 -19Q1 -24 7 -19L1 -10Z'/><path stroke='#6c995f' d='M-2 -23L1 -20L4 -23'/>"
-            }
-            11 => {
-                "<path fill='#ff8d35' d='M-6 -21L3 -21L5 -12Z'/><path stroke='#75b45f' d='M-5 -25L-1 -21L1 -25'/>"
-            }
-            30 | 33 => "<path fill='#ffe087' d='M-3 -15L3 -32L9 -15Z'/>",
-            15 | 25 => "<circle cx='11' cy='-6' r='11' fill='#b57955'/>",
-            _ => "",
-        };
+        scene += features(i);
         scene += "<ellipse cy='8' rx='15' ry='7' fill='#fff2dd'/><path fill='#563738' d='M-3 5Q0 3 3 5L0 8Z'/>";
         let eye = if matches!(i, 19 | 27) || r as u16 + g as u16 + (b as u16) < 265 {
             "#fff8ed"
@@ -269,8 +277,12 @@ fn pose(p: &Pet, id: usize) -> String {
     scene
 }
 pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> {
-    ensure!(p.animal.is_some_and(|i| i < crate::dancers::END) && id < 76);
-    let pose = pose(p, id);
+    ensure!(p.animal.is_some_and(|i| i < crate::dancers::END) && id < 148);
+    let pose = if dot && p.animal.unwrap() >= crate::dancers::PET {
+        crate::dancers::pose(p, id, false)
+    } else {
+        pose(p, id)
+    };
     let body = if p.look.width > 2 || matches!(p.look.gait, 1 | 2) || p.look.accessory == 2 {
         format!("<g transform='translate(16 19) scale(.68)'>{pose}</g>")
     } else {
@@ -365,6 +377,7 @@ pub struct Chase {
     dir: usize,
     still: f32,
     dance: f32,
+    reaction: usize,
     last_target: Option<(f32, f32)>,
 }
 impl Chase {
@@ -376,6 +389,19 @@ impl Chase {
         stage: Option<usize>,
         action: usize,
     ) -> (f32, f32, usize) {
+        if stage.is_some() && (4..=9).contains(&action) {
+            let (x, y, _) = self.step(target, dt, p);
+            self.still = 0.;
+            let kind = action - 4;
+            if self.reaction != action {
+                self.dance = [0., 2., 2., 6., 3., 10.][kind];
+                self.reaction = action;
+            }
+            let frame = self.dance as usize;
+            self.dance = (self.dance + dt * p.speed as f32 * 0.12) % 12.;
+            return (x, y, 76 + kind * 12 + frame);
+        }
+        self.reaction = 0;
         if let Some(s) = stage {
             match action {
                 1 => return self.strike(target, p, s),
@@ -440,10 +466,7 @@ impl Chase {
             }
         };
         let (x, y) = self.pos.unwrap();
-        if p.animal.is_some_and(|i| i >= crate::dancers::PET) && id < 50 {
-            self.dance = (self.dance + dt * p.speed as f32 * 0.12) % 12.;
-            return (x, y, self.dance as usize);
-        }
+
         (x, y, id)
     }
 }
