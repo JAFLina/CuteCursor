@@ -1,0 +1,57 @@
+name: Publish CuteCursor 2.1.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.6.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/a941f8bee4c27c439c60db9d063eecbafbe2a0d2' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/7678035c74b3f25cc73bbde4af417faf6796dbda' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/b9d916eb5b4b0354cc970547df7d43690723ccb5' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          dc07465771504ebc58680614d096f12a87b43c2f330986ae0d65d177f1cd5047  CuteCursor-Memes.zip
+          1c63ce41e9fa6b590e31808bb551d378c8400d299a21be0b37550b85af7c83ce  CuteCursor-Portable-x64.zip
+          644edbddff257035520f16817e8213ff9073329779c875b3baefaa1f9ea080b5  CuteCursor-Setup-x64.exe
+          8aecffb1ba7d4b6138b4d5428f8c3cb3ca55e3f050514a1bab11ebb508adc305  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Свои звуки и повторный запуск
+          
+          Откройте «Настройки» или «Кастомизация → Движение». Для левой и правой кнопок отдельно выберите звук, настройте громкость от 0 до 100 % или отключите звук. Старый общий звук при обновлении назначается обеим кнопкам.
+          
+          Нажмите «Загрузить» рядом с нужной кнопкой. Поддерживаются MP3, WAV, FLAC и OGG Vorbis длительностью до 10 секунд и размером до 20 МБ. Копии сохраняются в папке Sounds внутри профиля CuteCursor. Их можно выбирать для обеих кнопок. Звуки работают со всеми курсорами, пока приложение запущено.
+          
+          При повторном запуске через ярлык CuteCursor выводит на передний план уже открытое окно или возвращает его из трея. Установленная и Portable-версии используют один экземпляр в сеансе Windows.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.6/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.6/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.1.6/docs/dancers.gif)
+          NOTES
+          gh release create v2.1.6 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target abd696ef19d47e491c54aa8c71b870c2eaac8671 --latest --title 'CuteCursor 2.1.6 · Свои звуки и повторный запуск 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.1.6
+          mkdir check
+          gh release download v2.1.6 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
