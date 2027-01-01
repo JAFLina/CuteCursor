@@ -1,0 +1,56 @@
+name: Publish CuteCursor 2.0.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.0.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/761217e18ca020729246dfafbfec4cd9df2e7636' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/7cb1885e557560dbdf1f323a0605cb3dda1b7eff' > CuteCursor-Portable-x64.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          4501bbae7c307067b2c00952efa624e626cfbe33f14c7dbc03cc9747bab261ce  CuteCursor-Portable-x64.zip
+          aba034bbc74400c23af1f5eb83a057e385617cca4a9396dad8d6b01552681330  CuteCursor-Setup-x64.exe
+          1e6841423b2bb2cdcf778890a36aa8a0012f86716c68b31901bba8d5e17cfc8b  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 🐾 Проверка обновлений при запуске
+
+          CuteCursor проверяет GitHub Releases в фоне. Когда готов новый стабильный выпуск, появятся кнопки **«Обновить»** и **«Позже»**. Скачивание начинается только после согласия.
+
+          * Без интернета можно продолжить работу без предупреждений.
+          * При автозапуске в трее о выпуске сообщит уведомление, если они включены.
+          * Автопроверка включена по умолчанию. Отключить её можно в настройках.
+
+          **Переход с 1.3.0 или 2.0.0** · Выберите «О программе → GitHub · Проверить обновления → Обновить». После проверки SHA-256 полностью закройте приложение через трей и запустите снова. Следующее обновление программа предложит сама.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.1/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.1/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Кастомизация питомца](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.0.1/docs/customize.png)
+          NOTES
+          gh release create v2.0.1 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe SHA256.txt --target ae0337e3587e816332adc03f591c77386025d8f7 --latest --title 'CuteCursor 2.0.1 · Обновления при запуске 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.0.1
+          mkdir check
+          gh release download v2.0.1 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
