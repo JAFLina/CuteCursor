@@ -14,6 +14,17 @@ fn fill(out: &mut [u16], s: &str) {
         *a = b
     }
 }
+// Explorer may send a notification synchronously, bypassing GetMessage.
+// Queue it so the menu runs outside the shell callback.
+unsafe extern "system" fn tray_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if msg == WM_APP + 2 {
+            PostMessageW(w, WM_APP + 5, wp, lp);
+            return 0;
+        }
+        DefWindowProcW(w, msg, wp, lp)
+    }
+}
 pub struct Tray {
     hwnd: isize,
     context: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
@@ -29,18 +40,25 @@ impl Tray {
         let (tx, recv) = channel::<String>();
         let (ready, wait) = channel();
         std::thread::spawn(move || unsafe {
+            let class = wide("CuteCursorTrayWindow");
+            let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null_mut());
+            let mut wc: WNDCLASSW = zeroed();
+            wc.lpfnWndProc = Some(tray_proc);
+            wc.lpszClassName = class.as_ptr();
+            wc.hInstance = instance;
+            RegisterClassW(&wc);
             let w = CreateWindowExW(
                 0,
-                wide("STATIC").as_ptr(),
+                class.as_ptr(),
                 wide("CuteCursorTray").as_ptr(),
-                0,
+                WS_POPUP,
                 0,
                 0,
                 0,
                 0,
                 null_mut(),
                 null_mut(),
-                null_mut(),
+                instance,
                 null_mut(),
             );
             if w.is_null() {
@@ -86,10 +104,10 @@ impl Tray {
                     }
                     continue;
                 }
-                if m.message == WM_APP + 2 {
-                    let id = match m.lParam as u32 {
-                        WM_LBUTTONUP | NIN_BALLOONUSERCLICK => 1,
-                        WM_RBUTTONUP => {
+                if m.message == WM_APP + 5 {
+                    let id = match m.lParam as u32 & 0xffff {
+                        WM_LBUTTONUP | NIN_SELECT | NIN_BALLOONUSERCLICK => 1,
+                        WM_RBUTTONUP | WM_CONTEXTMENU => {
                             let menu = CreatePopupMenu();
                             for (i, s) in labels.iter().enumerate() {
                                 AppendMenuW(menu, MF_STRING, i + 1, wide(s).as_ptr());
@@ -107,6 +125,7 @@ impl Tray {
                                 null_mut(),
                             );
                             DestroyMenu(menu);
+                            PostMessageW(w, WM_NULL, 0, 0);
                             id as usize
                         }
                         _ => 0,
@@ -147,7 +166,7 @@ impl Tray {
             loop {
                 while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                     if msg.message == WM_QUIT {
-                        return None;
+                        continue;
                     }
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -205,12 +224,22 @@ fn shell_icon() {
     )
     .unwrap();
     unsafe {
-        PostMessageW(
+        SendMessageW(
             tray.hwnd as HWND,
             WM_APP + 2,
             1,
             NIN_BALLOONUSERCLICK as isize,
         );
+    }
+    assert_eq!(
+        tray.rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap(),
+        1
+    );
+    tray.attach(None);
+    unsafe {
+        SendMessageW(tray.hwnd as HWND, WM_APP + 2, 1, WM_LBUTTONUP as isize);
     }
     assert_eq!(
         tray.rx

@@ -118,14 +118,68 @@ impl Theme {
         }
         Ok(codec::multi_cur(&images))
     }
-    pub fn apply(&self, r: Option<usize>, n: u32) -> Result<()> {
+    pub fn reactive(&self, r: usize) -> bool {
+        self.base >= 46 && matches!(r, 0 | 14) && !self.roles.contains_key(&r)
+    }
+    pub fn reaction(&self, n: u32, pressed: bool) -> Result<Clip> {
+        let mut frames = vec![];
+        let mut hot = [0; 2];
+        let animated = self.base >= crate::dancers::FIRST;
+        let count = if pressed && animated && self.base != crate::dancers::FIRST {
+            12
+        } else {
+            1
+        };
+        for frame in 0..count {
+            let mut im = if animated {
+                let kind = self.base - crate::dancers::FIRST;
+                let offset = [0, 2, 2, 6, 3, 10][kind];
+                let id = if pressed {
+                    76 + kind * 12 + (offset + frame) % 12
+                } else {
+                    48
+                };
+                hot = [n * 32 / 100, n * 40 / 100];
+                art::render_cursor(
+                    &crate::dancers::interactive(&crate::dancers::preset(self.base), id),
+                    n,
+                )?
+            } else {
+                let (im, h) = art::cursor(self.base, if pressed { 14 } else { 0 }, 0, n)?;
+                hot = h;
+                im
+            };
+            crate::chase::outline(&mut im, self.border, self.ink);
+            frames.push(im);
+        }
+        Ok(Clip {
+            frames,
+            hot,
+            ticks: vec![5; count],
+        })
+    }
+    pub fn apply(&self, r: Option<usize>, n: u32) -> Result<Vec<crate::click::Binding>> {
+        let mut reactions = Vec::new();
         let mut files = vec![];
         for i in 0..17 {
             if r.is_none_or(|x| x == i) {
-                files.push((i, install_bytes(self.cursor_file(i, n)?)?))
+                if self.reactive(i) {
+                    let idle = install(&self.reaction(n, false)?)?;
+                    let pressed = install(&self.reaction(n, true)?)?;
+                    system::validate(&pressed)?;
+                    reactions.push(crate::click::Binding {
+                        role: i,
+                        idle: idle.clone(),
+                        pressed,
+                    });
+                    files.push((i, idle));
+                } else {
+                    files.push((i, install_bytes(self.cursor_file(i, n)?)?))
+                }
             }
         }
-        system::apply(&self.name, &files)
+        system::apply(&self.name, &files)?;
+        Ok(reactions)
     }
 }
 pub fn install(clip: &Clip) -> Result<PathBuf> {
@@ -233,4 +287,22 @@ mod tests {
         assert!(c.resize(32, [16; 4], 255).is_err());
         Ok(())
     }
+}
+#[test]
+fn gallery_reactions() -> Result<()> {
+    for i in 46..art::NAMES.len() {
+        let theme = Theme::builtin(i);
+        for n in [24, 48, 128] {
+            let idle = theme.reaction(n, false)?;
+            let down = theme.reaction(n, true)?;
+            assert_eq!(idle.hot, down.hot);
+            assert_eq!(idle.frames.len(), 1);
+            assert_ne!(idle.frames[0], down.frames[0], "theme {i}");
+            assert_eq!(
+                down.frames.len(),
+                if i > crate::dancers::FIRST { 12 } else { 1 }
+            );
+        }
+    }
+    Ok(())
 }

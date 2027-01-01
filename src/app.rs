@@ -34,6 +34,8 @@ fn locale(i: usize) -> Vec<String> {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Config {
     #[serde(default)]
+    bindings: Vec<crate::click::Binding>,
+    #[serde(default)]
     click_reactions: bool,
     #[serde(default = "check_by_default")]
     check_updates: bool,
@@ -63,6 +65,7 @@ impl Default for Config {
     fn default() -> Self {
         let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 1023;
         Self {
+            bindings: vec![],
             click_reactions: true,
             check_updates: true,
             saved_pets: Default::default(),
@@ -88,7 +91,7 @@ impl Default for Config {
     }
 }
 enum Event {
-    Applied(String),
+    Applied(String, Vec<crate::click::Binding>),
     Import(Theme),
     Edit(codec::Clip),
     Info(String),
@@ -119,6 +122,8 @@ pub struct App {
     cfg: Config,
     db: Vec<Theme>,
     faces: Vec<Option<TextureHandle>>,
+    watch: Option<crate::click::Watch>,
+    press_start: Option<f64>,
     hide: bool,
     checked: bool,
     happy: Option<TextureHandle>,
@@ -231,6 +236,7 @@ impl App {
         let l = locale(cfg.lang);
         let tray = Tray::start(ctx.clone(), [l[46].clone(), l[9].clone(), l[45].clone()]);
         Ok(Self {
+            watch: crate::click::Watch::start(&cfg.bindings),
             play,
             styled: None,
             pending: false,
@@ -243,6 +249,7 @@ impl App {
             faces,
             happy: None,
             hide: false,
+            press_start: None,
             checked: false,
             page: 7,
             group: 0,
@@ -349,12 +356,17 @@ impl App {
         });
     }
     fn apply(&mut self, c: &Context, i: usize, r: Option<usize>) {
+        if self.rx.is_some() {
+            return;
+        }
+        let mut keep = self.cfg.bindings.clone();
+        keep.retain(|b| r.is_some_and(|role| role != b.role));
         self.stop_pet();
         let t = self.db[i].clone();
         let n = self.cfg.size;
         self.job(c, move || {
-            t.apply(r, n)?;
-            Ok(Event::Applied(t.name))
+            keep.extend(t.apply(r, n)?);
+            Ok(Event::Applied(t.name, keep))
         })
     }
     fn random(&mut self, c: &Context) {
@@ -410,7 +422,9 @@ impl App {
     }
     fn event(&mut self, c: &Context, e: Event, l: &[String]) -> Result<String> {
         match e {
-            Event::Applied(s) => {
+            Event::Applied(s, bindings) => {
+                self.watch = crate::click::Watch::start(&bindings);
+                self.cfg.bindings = bindings;
                 self.cfg.history.retain(|a| a != &s);
                 self.cfg.history.push_front(s.clone());
                 self.cfg.history.truncate(20);
@@ -767,11 +781,28 @@ impl App {
             if old != (t.border, t.ink, self.cfg.size) {
                 self.cache = None;
             }
+            let reactive = t.reactive(preview_role);
+            let now = c.input(|i| i.time);
+            let area = Rect::from_min_size(u.cursor().min, vec2(u.available_width(), 140.));
+            let held = reactive
+                && c.input(|i| {
+                    i.pointer.any_down()
+                        && i.pointer.press_origin().is_some_and(|p| area.contains(p))
+                });
+            if held != self.press_start.is_some() {
+                self.press_start = held.then_some(now);
+                self.cache = None;
+            }
+            let time = now - self.press_start.unwrap_or(0.);
             if self.cache.as_ref().is_none_or(|v| {
                 v.0 != i || v.1 != preview_role || v.2.frames[0].width() != self.cfg.size
             }) {
-                let clip = self.db[i].clip(preview_role, self.cfg.size)?;
-                let idx = clip.frame(c.input(|i| i.time));
+                let clip = if reactive {
+                    t.reaction(self.cfg.size, held)?
+                } else {
+                    t.clip(preview_role, self.cfg.size)?
+                };
+                let idx = clip.frame(time);
                 let tex = texture(c, &clip.frames[idx]);
                 if clip.frames.len() > 1 {
                     c.request_repaint();
@@ -779,7 +810,7 @@ impl App {
                 self.cache = Some((i, preview_role, clip, idx, tex))
             }
             let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
-            let frame = clip.frame(c.input(|i| i.time));
+            let frame = clip.frame(time);
             if frame != *idx {
                 *idx = frame;
                 *tex = texture(c, &clip.frames[frame]);
@@ -792,7 +823,14 @@ impl App {
                     Color32::from_rgb(255, 249, 251),
                     Color32::from_rgb(44, 37, 59),
                 ] {
-                    let (r, _) = u.allocate_exact_size(vec2(218., 140.), Sense::hover());
+                    let (r, _) = u.allocate_exact_size(
+                        vec2(218., 140.),
+                        if reactive {
+                            Sense::click()
+                        } else {
+                            Sense::hover()
+                        },
+                    );
                     u.painter().rect_filled(r, 14., color);
                     let size = Vec2::splat(self.cfg.size as f32 / c.pixels_per_point());
                     let p = r.center() - size * 0.5;
@@ -1166,8 +1204,14 @@ impl eframe::App for App {
                 self.hide = true
             }
             match t.rx.try_recv() {
+                Ok(1) => {
+                    self.hide = false;
+                    c.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    c.send_viewport_cmd(ViewportCommand::Focus);
+                }
                 Ok(2) => self.random(c),
                 Ok(3) => {
+                    self.hide = false;
                     c.send_viewport_cmd(ViewportCommand::Close);
                     c.request_repaint();
                 }

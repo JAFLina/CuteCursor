@@ -177,6 +177,8 @@ impl App {
         Ok(())
     }
     pub(super) fn stop_pet(&mut self) {
+        self.watch = None;
+        self.cfg.bindings.clear();
         self.play.run = None;
         self.play.active = None;
         self.cfg.live = false;

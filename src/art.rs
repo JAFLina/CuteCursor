@@ -276,7 +276,7 @@ pub fn role(r: usize, f: usize, n: u32, badge: &str) -> Result<(RgbaImage, [u32;
     }
     Ok((render_cursor(&body, n)?, [x * n / 100, y * n / 100]))
 }
-fn render_cursor(body: &str, n: u32) -> Result<RgbaImage> {
+pub(crate) fn render_cursor(body: &str, n: u32) -> Result<RgbaImage> {
     let source = svg(body);
     if n > 128 {
         return render(source.as_bytes(), n);

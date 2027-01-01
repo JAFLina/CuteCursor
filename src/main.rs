@@ -2,6 +2,7 @@
 mod app;
 mod art;
 mod chase;
+mod click;
 mod codec;
 mod dancers;
 mod editor;

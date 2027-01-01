@@ -46,6 +46,11 @@ fn user() -> RegKey {
 fn key() -> Result<RegKey> {
     Ok(user().open_subkey(r"Control Panel\Cursors")?)
 }
+pub fn matches_cursor(role: usize, path: &Path) -> bool {
+    key()
+        .and_then(|k| Ok(k.get_value::<String, _>(KEYS[role])?))
+        .is_ok_and(|s| Path::new(&s) == path)
+}
 pub fn status() -> String {
     key().and_then(|k| Ok(k.get_value("")?)).unwrap_or_default()
 }
