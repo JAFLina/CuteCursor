@@ -1,0 +1,53 @@
+name: Publish CuteCursor 2.0.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.0.3.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/8eac555c27b07a0b2390d5e5d8c1c33b709f4da5' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/b877babf930f790e9965f0c5aa06a65ad79332a2' > CuteCursor-Portable-x64.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          d5340af4f6cfb5c0d36c579f344b1308bd78989d5ed945f3c0ee610a382d0533  CuteCursor-Portable-x64.zip
+          6a410e64a784ee8cffaaf40b18b59ff2ace0845cb48de204130213ddb8108ed6  CuteCursor-Setup-x64.exe
+          108f191e24dfc5a5e5dd119ca66a7dad5c13cd2fd58c844db9db05a5a30fa533  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 🐾 Чёткие курсоры и автоматический перезапуск
+
+          * Для 34 тем галереи обновлены контуры и мелкие детали. Каждый обычный CUR содержит несколько разрешений от 32 до 128 пикселей. **Повторно примените тему** для замены старых файлов.
+          * При обновлении из 2.0.3 приложение проверит SHA-256, заменит файл и откроется снова. Сохраните изменения в редакторе перед обновлением.
+
+          **Переход с 2.0.2** · Выберите «Обновить». После установки один раз полностью закройте CuteCursor через трей и запустите снова. Дальнейшие встроенные обновления перезапустят приложение автоматически.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.3/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.0.3/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Кастомизация питомца](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.0.3/docs/customize.png)
+          NOTES
+          gh release create v2.0.3 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe SHA256.txt --target 09a2385796bfe2b2d2b56c59bd3720ea90e8abc3 --latest --title 'CuteCursor 2.0.3 · Чёткие курсоры и перезапуск 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.0.3
+          mkdir check
+          gh release download v2.0.3 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
