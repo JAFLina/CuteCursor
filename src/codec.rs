@@ -113,6 +113,9 @@ impl Clip {
     pub fn resize(&self, size: u32, crop: [u32; 4], alpha: u8) -> Result<Self> {
         use image::imageops::{FilterType, crop_imm, replace, resize};
         ensure!((8..=256).contains(&size));
+        if crop == [0; 4] && alpha == 255 && self.frames[0].dimensions() == (size, size) {
+            return Ok(self.clone());
+        }
         let [l, t, r, b] = crop;
         let mut frames = vec![];
         let mut hot = [0; 2];
@@ -127,13 +130,20 @@ impl Clip {
                 nh,
                 FilterType::Lanczos3,
             );
-            for p in pic.pixels_mut() {
-                p[3] = (p[3] as u32 * alpha as u32 / 255) as u8
+            if alpha != 255 {
+                for p in pic.pixels_mut() {
+                    p[3] = (p[3] as u32 * alpha as u32 / 255) as u8
+                }
             }
-            let mut out = RgbaImage::new(size, size);
+
             let (x, y) = ((size - nw) / 2, (size - nh) / 2);
-            replace(&mut out, &pic, x.into(), y.into());
-            frames.push(out);
+            if (nw, nh) == (size, size) {
+                frames.push(pic);
+            } else {
+                let mut out = RgbaImage::new(size, size);
+                replace(&mut out, &pic, x.into(), y.into());
+                frames.push(out);
+            }
             hot = [
                 x + self.hot[0].saturating_sub(l).min(w - 1) * nw / w,
                 y + self.hot[1].saturating_sub(t).min(h - 1) * nh / h,
@@ -277,6 +287,8 @@ pub fn import(p: &Path) -> Result<Clip> {
         .to_string_lossy()
         .to_lowercase();
     let im = match ext.as_str() {
+        "gif" => return crate::media::gif(&b),
+        "webm" => return crate::media::webm(b),
         "png" => decode(&b, ImageFormat::Png)?,
         "svg" => {
             ensure!(
@@ -296,7 +308,7 @@ pub fn import(p: &Path) -> Result<Clip> {
             });
             return parse(&b);
         }
-        _ => bail!("CUR / ANI / PNG / SVG"),
+        _ => bail!("CUR / ANI / PNG / SVG / GIF / WebM"),
     };
     Ok(Clip {
         frames: vec![im],

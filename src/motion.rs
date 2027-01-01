@@ -171,7 +171,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                     ptr::{null, null_mut},
                 };
                 let n = p.size as i32;
-                let pad = if p.look.effect == 0 {
+                let pad = if p.look.effect == 0 || p.look.opacity == 0 {
                     0
                 } else {
                     (n + 88).min(180)
@@ -321,7 +321,7 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                         }
                         if p.look.game && checked.is_none_or(|t| t.elapsed().as_millis() >= 350) {
                             checked = Some(std::time::Instant::now());
-                            let full = detect();
+                            let full = detect() || listed_game(&p.look.games);
                             if full && !paused {
                                 ShowWindow(hwnd, SW_HIDE);
                                 visible = false;
@@ -361,6 +361,9 @@ fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Runn
                         use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
                         let left = active && GetAsyncKeyState(1) < 0;
                         let right = active && GetAsyncKeyState(2) < 0;
+                        if (left || right) && !press.down && p.look.sound {
+                            pop();
+                        }
                         if left || right {
                             action = if left { p.look.left } else { p.look.right };
                         }
@@ -686,5 +689,63 @@ fn detect_window() {
         let small = covers_monitor(w);
         DestroyWindow(w);
         assert!(full && !small);
+    }
+}
+fn listed_game(list: &str) -> bool {
+    if list.trim().is_empty() {
+        return false;
+    }
+    use windows_sys::Win32::System::Threading::*;
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+        if pid == 0 {
+            return false;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if proc.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(proc);
+        if ok == 0 {
+            return false;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let exe = path.rsplit('\\').next().unwrap_or("");
+        list.split(',')
+            .any(|name| name.trim().eq_ignore_ascii_case(exe))
+    }
+}
+pub fn pop() {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundW(data: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
+    }
+    static SOUND: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
+        let mut b = b"RIFF".to_vec();
+        b.extend(1964u32.to_le_bytes());
+        b.extend(b"WAVEfmt ");
+        for v in [16u32, 65537, 16000, 32000, 1048578] {
+            b.extend(v.to_le_bytes());
+        }
+        b.extend(b"data");
+        b.extend(1928u32.to_le_bytes());
+        let mut phase = 0f32;
+        for i in 0..964 {
+            let t = i as f32 / 964.;
+            phase += 0.12 + 0.38 * (1. - t).powi(3);
+            b.extend(((phase.sin() * 8500. * (1. - t).powi(4)) as i16).to_le_bytes());
+        }
+        b.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| u16::from_le_bytes([p[0], p[1]]))
+            .collect()
+    });
+    unsafe {
+        PlaySoundW(SOUND.as_ptr(), std::ptr::null_mut(), 1 | 2 | 4);
     }
 }

@@ -175,5 +175,17 @@
   "s",
   "Check for updates at startup",
   "Later",
-  "Install the update from GitHub? CuteCursor will restart automatically. Save your edits first."
+  "Install the update from GitHub? CuteCursor will restart automatically. Save your edits first.",
+  "Save copy to favorites",
+  "Expressions on run and tap",
+  "Click sound",
+  "Windowed games, comma-separated",
+  "Petals",
+  "Mirror",
+  "Rotate",
+  "Reverse",
+  "Speed",
+  "Pause",
+  "Frame",
+  "Reset edits"
 ]

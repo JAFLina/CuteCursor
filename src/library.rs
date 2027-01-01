@@ -9,6 +9,10 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Theme {
+    #[serde(default)]
+    pub border: u32,
+    #[serde(default)]
+    pub ink: [u8; 3],
     pub name: String,
     pub base: usize,
     pub roles: BTreeMap<usize, String>,
@@ -35,13 +39,15 @@ impl Theme {
     pub fn builtin(i: usize) -> Self {
         Self {
             name: art::NAMES[i].into(),
+            ink: [255; 3],
             base: i,
             ..Default::default()
         }
     }
     pub fn check(&self) -> Result<()> {
         ensure!(
-            self.base < 34
+            self.base < art::NAMES.len()
+                && self.border <= 5
                 && !self.name.trim().is_empty()
                 && self.name.len() <= 120
                 && self.tags.len() < 500
@@ -62,6 +68,13 @@ impl Theme {
         art::render(art::svg(&art::face(self.base, false)).as_bytes(), 192)
     }
     pub fn clip(&self, r: usize, n: u32) -> Result<Clip> {
+        let mut c = self.raw(r, n)?;
+        for im in &mut c.frames {
+            crate::chase::outline(im, self.border, self.ink);
+        }
+        Ok(c)
+    }
+    fn raw(&self, r: usize, n: u32) -> Result<Clip> {
         if let Some(s) = self.roles.get(&r) {
             return unpack(s)?.resize(n, [0; 4], 255);
         }
@@ -140,7 +153,7 @@ mod tests {
     fn all_roles() -> Result<()> {
         let p = std::env::temp_dir().join(format!("cute-test-{}", std::process::id()));
         fs::create_dir_all(&p)?;
-        for i in 0..34 {
+        for i in 0..art::NAMES.len() {
             let mut seen = std::collections::HashSet::new();
             for r in 0..17 {
                 let clip = Theme::builtin(i).clip(r, 48)?;
@@ -148,7 +161,7 @@ mod tests {
                 let out = codec::parse(&b)?;
                 assert_eq!(clip.hot, out.hot);
                 assert_eq!(clip.frames, out.frames);
-                assert!(seen.insert(b.clone()));
+                assert!(seen.insert(b.clone()), "theme {i} role {r}");
                 let file = p.join(if clip.frames.len() > 1 {
                     "test.ani"
                 } else {

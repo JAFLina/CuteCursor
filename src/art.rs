@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use image::RgbaImage;
-pub const NAMES: [&str; 34] = [
+pub const NAMES: [&str; 46] = [
     "White Cat",
     "Black Cat",
     "Orange Cat",
@@ -35,13 +35,25 @@ pub const NAMES: [&str; 34] = [
     "Axolotl",
     "Frog",
     "Magical Cat",
+    "Milk Paw",
+    "Velvet Paw",
+    "Honey Paw",
+    "Lilac Paw",
+    "Bubble Axolotl",
+    "Pistachio Frog",
+    "Kitsune",
+    "Sugar Horn",
+    "Berry Kitten",
+    "Calico",
+    "Moon Rabbit",
+    "Lime Croc",
 ];
 pub fn group(i: usize) -> usize {
     match i {
-        0..=7 => 0,
-        8..=12 => 1,
+        0..=7 | 34..=37 | 42..=43 => 0,
+        8..=12 | 44 => 1,
         13..=17 => 2,
-        18..=23 => 3,
+        18..=23 | 40 => 3,
         24..=28 => 4,
         _ => 5,
     }
@@ -80,6 +92,9 @@ pub fn render(svg: &[u8], size: u32) -> Result<RgbaImage> {
     }))
 }
 pub fn face(i: usize, happy: bool) -> String {
+    if i >= 34 {
+        return crate::stickers::draw(i, happy);
+    }
     let c = [
         "fffaf4", "57516a", "ffb46d", "c6b8eb", "ffb9cf", "8bd7db", "fff0d9", "ff9fab", "fffbf6",
         "ffc1dd", "e6dbff", "ffdeb6", "bcdcf9", "f6ac65", "dc8951", "d1a888", "fff4de", "ffca85",
@@ -156,7 +171,21 @@ pub fn svg(body: &str) -> String {
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{body}</svg>")
 }
 pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 2])> {
-    let mut badge = face(i, f == 3);
+    let mut badge = face(i, f == 3 || r == 14);
+    if i >= 34 && matches!(r, 0 | 14) {
+        let marker = if r == 14 {
+            "M5 22V6Q10 0 15 6V13Q30 11 27 26L23 34H8L2 25Z"
+        } else {
+            "M3 3L10 30L16 18L30 12Z"
+        };
+        let body = format!(
+            "<g transform='translate(7 7) scale(.93)'>{badge}</g><path fill='white' stroke='#40263e' stroke-width='4' stroke-linejoin='round' d='{marker}'/>"
+        );
+        return Ok((
+            render_cursor(&body, n)?,
+            [if r == 14 { n / 10 } else { n * 3 / 100 }, n * 3 / 100],
+        ));
+    }
     if n <= 64 {
         badge = badge
             .replace("stroke-width='4'", "stroke-width='6'")

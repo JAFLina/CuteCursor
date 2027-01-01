@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use std::f32::consts::TAU;
 pub const BUNNY: usize = 34;
 pub fn name(i: usize) -> &'static str {
-    art::NAMES.get(i).copied().unwrap_or("Cocoa Bunny")
+    art::NAMES[..BUNNY].get(i).copied().unwrap_or("Cocoa Bunny")
 }
 pub fn fur(i: usize) -> [u8; 3] {
     let mut c = [185, 130, 96];
@@ -200,7 +200,15 @@ fn pose(p: &Pet, id: usize) -> String {
         };
         let custom = p.look.eyes.map(crate::studio::hex);
         let eye = custom.as_deref().unwrap_or(eye);
-        if sleep || (custom.is_none() && matches!(i, 3 | 12)) {
+        if p.look.emotions && attack {
+            scene += &format!(
+                "<path fill='none' stroke='{eye}' stroke-width='3' d='M-15 1q5 -9 10 0M5 1q5 -9 10 0'/><path fill='#ff8199' d='M-5 8H5Q0 19 -5 8Z'/>"
+            );
+        } else if p.look.emotions && moving {
+            scene += &format!(
+                "<g fill='{eye}'><circle cx='-10' r='5'/><circle cx='10' r='5'/></g><path stroke='white' stroke-width='3' d='M-12 -2h1M8 -2h1'/>"
+            );
+        } else if sleep || (custom.is_none() && matches!(i, 3 | 12)) {
             scene += &format!(
                 "<path d='M-14 0q4 4 8 0M6 0q4 4 8 0' fill='none' stroke='{eye}' stroke-width='2.5'/>"
             )
@@ -274,11 +282,16 @@ pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> 
         body
     };
     let mut im = art::render(art::svg(&svg).as_bytes(), n)?;
-    let alpha: Vec<_> = im.pixels().map(|p| p[3]).collect();
-    if p.look.width == 0 {
-        return Ok(im);
+    outline(&mut im, p.look.width, p.look.line);
+    Ok(im)
+}
+pub fn outline(im: &mut image::RgbaImage, width: u32, line: [u8; 3]) {
+    let n = im.width();
+    if width == 0 {
+        return;
     }
-    let rad = (n * p.look.width / 72).max(1) as i32;
+    let alpha: Vec<_> = im.pixels().map(|p| p[3]).collect();
+    let rad = (n * width / 72).max(1) as i32;
     for (x, y, pix) in im.enumerate_pixels_mut() {
         if pix[3] == 255 {
             continue;
@@ -303,13 +316,12 @@ pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> 
         }
         if border > 0 {
             let t = pix[3] as u16;
-            for (ch, line) in pix.0[..3].iter_mut().zip(p.look.line) {
+            for (ch, line) in pix.0[..3].iter_mut().zip(line) {
                 *ch = ((*ch as u16 * t + line as u16 * (255 - t)) / 255) as u8
             }
             pix[3] = border.max(pix[3]);
         }
     }
-    Ok(im)
 }
 pub fn clip(p: &Pet, n: u32, dot: bool) -> Result<Clip> {
     let count = if dot { 24 } else { 76 };

@@ -325,6 +325,11 @@ impl App {
                             );
                         }
                         1 => {
+                            toggle(u, &mut look.emotions, &l[178]);
+                            toggle(u, &mut look.sound, &l[179]);
+                            if look.sound && u.small_button(&l[168]).clicked() {
+                                crate::motion::pop();
+                            }
                             options(u, &mut look.gait, &l[145..149]);
                             u.add(Slider::new(&mut p.speed, 25..=250).text(&l[96]).suffix("%"));
                             u.add(
@@ -355,6 +360,7 @@ impl App {
                         }
                         2 => {
                             options(u, &mut look.effect, &l[158..165]);
+                            u.selectable_value(&mut look.effect, 7, &l[181]);
                             palette(u, &l[165], &mut look.tint);
                             u.add(
                                 Slider::new(&mut look.radius, 6..=28)
@@ -379,6 +385,12 @@ impl App {
                     });
                     if look.game {
                         u.small(&l[167]);
+                        u.label(&l[180]);
+                        u.add(
+                            TextEdit::singleline(&mut look.games)
+                                .char_limit(240)
+                                .hint_text("game.exe, ..."),
+                        );
                     }
                     u.horizontal_wrapped(|u| -> Result<()> {
                         if u.small_button(&l[69]).clicked() {
@@ -404,6 +416,8 @@ impl App {
                     key.size = 64;
                     key.offset = 0;
                     key.look.name.clear();
+                    key.look.games.clear();
+                    key.look.sound = false;
                     key.look.effect = 0;
                     key.look.tint = [0; 3];
                     key.look.opacity = 0;
@@ -478,6 +492,13 @@ impl App {
                                 || i.pointer.secondary_down()
                                 || i.pointer.any_pressed()
                         });
+                    if pressed
+                        && p.look.sound
+                        && self.play.run.is_none()
+                        && c.input(|i| i.pointer.any_pressed())
+                    {
+                        crate::motion::pop();
+                    }
                     if pressed {
                         self.play.action = if c.input(|i| i.pointer.secondary_down()) {
                             p.look.right

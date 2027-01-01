@@ -22,6 +22,9 @@ pub struct Studio {
     pub radius: u32,
     pub count: usize,
     pub opacity: u8,
+    pub emotions: bool,
+    pub sound: bool,
+    pub games: String,
     pub game: bool,
     pub eco: bool,
 }
@@ -45,6 +48,9 @@ impl Default for Studio {
             radius: 14,
             count: 9,
             opacity: 85,
+            emotions: true,
+            sound: false,
+            games: String::new(),
             game: true,
             eco: false,
         }
@@ -63,7 +69,8 @@ impl Studio {
             && self.left <= 3
             && self.right <= 3
             && (1..=15).contains(&self.sleep)
-            && self.effect <= 6
+            && self.effect <= 7
+            && self.games.len() <= 1024
             && (6..=28).contains(&self.radius)
             && (2..=18).contains(&self.count)
             && self.opacity <= 100
@@ -116,6 +123,9 @@ impl Studio {
             5 => {
                 "<circle cx='50' cy='50' r='41' fill-opacity='.38'/><path stroke-width='10' d='M25 42Q28 29 42 25' fill='none'/>"
             }
+            7 => {
+                "<path d='M15 81Q-5 5 54 7L55 24L76 9Q103 83 15 81Z'/><path fill='none' d='M22 75L49 47'/>"
+            }
             _ => "<circle cx='50' cy='50' r='42'/>",
         };
         art::render(
@@ -135,7 +145,7 @@ pub struct Trail {
 impl Trail {
     pub fn tick(&mut self, p: &Pet, x: f32, y: f32, dt: f32) {
         let s = &p.look;
-        if s.effect == 0 {
+        if s.effect == 0 || s.opacity == 0 {
             self.points.clear();
             return;
         }
@@ -156,7 +166,8 @@ impl Trail {
     }
     pub fn samples(&self, s: &Studio) -> impl Iterator<Item = (f32, f32, u8)> + '_ {
         let alpha = s.opacity as f32 * 2.55;
-        let drift = if s.effect == 4 { 42. } else { -18. };
+        let petals = s.effect == 7;
+        let drift = if s.effect == 4 || petals { 42. } else { -18. };
         self.points
             .iter()
             .rev()
@@ -164,7 +175,15 @@ impl Trail {
             .enumerate()
             .filter_map(move |(i, &(x, y, t))| {
                 let a = alpha * (1. - t / 0.56).max(0.) * (1. - i as f32 / 20.);
-                (a > 1.).then_some((x, y + t * drift, a as u8))
+                (a > 1.).then_some((
+                    if petals {
+                        x + (t * 9. + i as f32).sin() * 6.
+                    } else {
+                        x
+                    },
+                    y + t * drift,
+                    a as u8,
+                ))
             })
     }
 }

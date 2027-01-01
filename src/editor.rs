@@ -10,6 +10,12 @@ use eframe::egui::*;
 pub struct Editor {
     pub source: Option<Clip>,
     pub out: Option<Clip>,
+    pub paused: bool,
+    frame: usize,
+    turns: u8,
+    mirror: bool,
+    speed: u32,
+    reversed: bool,
     size: u32,
     crop: [u32; 4],
     alpha: u8,
@@ -21,6 +27,12 @@ impl Editor {
         self.tex = None;
     }
     pub fn load(&mut self, c: Clip) -> Result<()> {
+        self.turns = 0;
+        self.mirror = false;
+        self.frame = 0;
+        self.paused = false;
+        self.speed = 100;
+        self.reversed = false;
         self.size = c.frames[0].width().max(c.frames[0].height()).clamp(8, 256);
         self.crop = [0; 4];
         self.alpha = 255;
@@ -28,6 +40,11 @@ impl Editor {
         self.source = Some(c);
         self.out = None;
         self.refresh()
+    }
+    fn retime(ticks: &mut [u32], speed: u32) {
+        for tick in ticks {
+            *tick = ((*tick * 100 + speed / 2) / speed).clamp(1, 3600);
+        }
     }
     fn refresh(&mut self) -> Result<()> {
         let previous = self.out.as_ref().map(|c| (c.hot, c.frames[0].width()));
@@ -39,6 +56,20 @@ impl Editor {
                 .unwrap()
                 .resize(self.size, self.crop, self.alpha)?,
         );
+        let clip = self.out.as_mut().unwrap();
+        for im in &mut clip.frames {
+            if self.mirror {
+                image::imageops::flip_horizontal_in_place(im);
+            }
+            for _ in 0..self.turns {
+                *im = image::imageops::rotate90(im);
+            }
+        }
+        if self.reversed {
+            clip.frames.reverse();
+            clip.ticks.reverse();
+        }
+        Self::retime(&mut clip.ticks, self.speed);
         if let Some((hot, old)) = previous {
             self.out.as_mut().unwrap().hot = hot.map(|k| k * self.size / old)
         }
@@ -85,6 +116,40 @@ impl Editor {
                         .changed();
                 }
             });
+            if count > 1 {
+                u.horizontal_wrapped(|u| {
+                    if u.checkbox(&mut self.paused, &l[186]).changed() && self.paused {
+                        self.frame = self
+                            .out
+                            .as_ref()
+                            .map_or(0, |c| c.frame(u.input(|i| i.time)));
+                    }
+                    change |= u.checkbox(&mut self.reversed, &l[184]).changed();
+                });
+                if u.add(
+                    Slider::new(&mut self.speed, 25..=400)
+                        .suffix("%")
+                        .text(&l[185]),
+                )
+                .changed()
+                    && !change
+                    && let Some(c) = &mut self.out
+                {
+                    c.ticks.clone_from(&self.source.as_ref().unwrap().ticks);
+                    if self.reversed {
+                        c.ticks.reverse();
+                    }
+                    Self::retime(&mut c.ticks, self.speed);
+                }
+                if self.paused {
+                    u.add(Slider::new(&mut self.frame, 0..=count - 1).text(&l[187]));
+                }
+            }
+            if u.small_button(&l[188]).clicked() {
+                let source = self.source.take().unwrap();
+                self.load(source)?;
+                return Ok(());
+            }
             if change {
                 self.refresh()?;
             }
@@ -96,6 +161,28 @@ impl Editor {
                                 .prefix(["X ", "Y "][i])
                                 .range(0..=self.size - 1),
                         );
+                    }
+                });
+                u.horizontal_wrapped(|u| {
+                    if u.button(&l[182]).clicked() {
+                        for im in &mut c.frames {
+                            image::imageops::flip_horizontal_in_place(im);
+                        }
+                        c.hot[0] = self.size - 1 - c.hot[0];
+                        self.tex = None;
+                        self.mirror = !self.mirror;
+                        self.turns = (4 - self.turns) % 4;
+                    }
+                    if u.button(format!("{} 90°", l[183])).clicked() {
+                        for im in &mut c.frames {
+                            *im = image::imageops::rotate90(im);
+                        }
+                        c.hot = [self.size - 1 - c.hot[1], c.hot[0]];
+                        self.tex = None;
+                        self.turns = (self.turns + 1) % 4;
+                    }
+                    if u.button(format!("{} PNG", l[26])).clicked() {
+                        action = 6;
                     }
                 });
                 u.label(&l[64]);
@@ -135,7 +222,12 @@ impl Editor {
                             );
                         }
                     }
-                    let f = c.frame(u.input(|i| i.time));
+                    let f = if self.paused {
+                        self.frame
+                    } else {
+                        c.frame(u.input(|i| i.time))
+                    };
+                    self.frame = f;
                     if self.tex.as_ref().is_none_or(|a| a.0 != f) {
                         self.tex = Some((f, texture(u.ctx(), &c.frames[f])))
                     }
@@ -171,12 +263,23 @@ impl Editor {
                     {
                         p.set_extension(ext);
                         let bytes = if action == 1 {
-                            cur(&c.frames[c.frame(u.input(|i| i.time))], c.hot)
+                            cur(&c.frames[self.frame], c.hot)
                         } else {
                             c.encode()
                         };
                         crate::codec::parse(&bytes)?;
                         std::fs::write(p, bytes)?
+                    } else {
+                        return Ok(0);
+                    }
+                }
+                6 => {
+                    if let Some(mut path) = rfd::FileDialog::new()
+                        .set_file_name("CuteCursor.png")
+                        .save_file()
+                    {
+                        path.set_extension("png");
+                        c.frames[self.frame].save(path)?;
                     } else {
                         return Ok(0);
                     }
@@ -197,4 +300,24 @@ impl Editor {
         }
         Ok(action)
     }
+}
+#[test]
+fn edits_survive_refresh() -> Result<()> {
+    let mut e = Editor::default();
+    let mut c = library::Theme::builtin(42).clip(2, 48)?;
+    c.ticks[7] = 12;
+    e.load(c)?;
+    e.reversed = true;
+    e.speed = 200;
+    e.mirror = true;
+    e.turns = 1;
+    e.refresh()?;
+    let out = e.out.as_ref().unwrap();
+    assert_eq!(out.ticks[0], 6);
+    assert_eq!(out.ticks[1], 3);
+    let expected = image::imageops::rotate90(&image::imageops::flip_horizontal(
+        &e.source.as_ref().unwrap().frames[7],
+    ));
+    assert_eq!(out.frames[0], expected);
+    Ok(())
 }

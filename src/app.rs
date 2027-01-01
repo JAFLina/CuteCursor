@@ -152,7 +152,7 @@ impl App {
             .unwrap_or_default();
         cfg.lang = cfg.lang.min(4);
         cfg.size = cfg.size.clamp(24, 128);
-        let mut db: Vec<_> = (0..34).map(Theme::builtin).collect();
+        let mut db: Vec<_> = (0..art::NAMES.len()).map(Theme::builtin).collect();
         let mut warning = String::new();
         if dir.join("library.json").exists() {
             match fs::read(dir.join("library.json"))
@@ -350,6 +350,7 @@ impl App {
     }
     fn open(&mut self, i: usize) {
         self.pick = i;
+        self.cache = None;
         self.preview = true;
         self.role = 0
     }
@@ -388,7 +389,7 @@ impl App {
     fn persist(&self) -> Result<()> {
         system::save(
             &system::profile().join("library.json"),
-            &serde_json::to_vec(&self.db[34..])?,
+            &serde_json::to_vec(&self.db[art::NAMES.len()..])?,
         )
     }
     fn event(&mut self, c: &Context, e: Event, l: &[String]) -> Result<String> {
@@ -631,7 +632,7 @@ impl App {
                         .cfg
                         .sets
                         .get(&self.set)
-                        .map_or(*i >= 34, |set| set.contains(&t.name)))
+                        .map_or(*i >= art::NAMES.len(), |set| set.contains(&t.name)))
                     && (self.page != 4 || self.cfg.fav.contains(&t.name))
                     && (self.group == 0 || self.group == art::group(t.base) + 1)
                     && format!("{} {}", t.name, t.tags)
@@ -692,7 +693,9 @@ impl App {
                             self.db[i].tags
                         ));
                         u.horizontal_wrapped(|u| {
-                            if u.button(format!("{} {}", icon::PAW_PRINT, l[90])).clicked() {
+                            if self.db[i].base < 34
+                                && u.button(format!("{} {}", icon::PAW_PRINT, l[90])).clicked()
+                            {
                                 self.choose_pet(self.db[i].base, &c)
                             }
                             if u.button(&l[21]).clicked() {
@@ -718,17 +721,25 @@ impl App {
             }
             u.set_width(455.);
             u.heading(&self.db[i].name);
-            if u.button(&l[90]).clicked() {
+            if self.db[i].base < 34 && u.button(&l[90]).clicked() {
                 self.choose_pet(self.db[i].base, c);
                 self.preview = false
             }
             crate::roles(u, l, &mut self.role);
-            if self
-                .cache
-                .as_ref()
-                .is_none_or(|v| v.0 != i || v.1 != self.role)
-            {
-                let clip = self.db[i].clip(self.role, 160)?;
+            let t = &mut self.db[i];
+            let old = (t.border, t.ink, self.cfg.size);
+            u.horizontal_wrapped(|u| {
+                u.add(Slider::new(&mut self.cfg.size, 24..=128).text("px"));
+                u.color_edit_button_srgb(&mut t.ink);
+                u.add(Slider::new(&mut t.border, 0..=5).text(&l[144]));
+            });
+            if old != (t.border, t.ink, self.cfg.size) {
+                self.cache = None;
+            }
+            if self.cache.as_ref().is_none_or(|v| {
+                v.0 != i || v.1 != self.role || v.2.frames[0].width() != self.cfg.size
+            }) {
+                let clip = self.db[i].clip(self.role, self.cfg.size)?;
                 let idx = clip.frame(c.input(|i| i.time));
                 let tex = texture(c, &clip.frames[idx]);
                 if clip.frames.len() > 1 {
@@ -742,10 +753,36 @@ impl App {
                 *idx = frame;
                 *tex = texture(c, &clip.frames[frame]);
             }
-            u.vertical_centered(|u| {
-                u.image((tex.id(), Vec2::splat(160.)));
+            if clip.frames.len() > 1 {
+                c.request_repaint_after(Duration::from_millis(32));
+            }
+            u.horizontal(|u| {
+                for color in [
+                    Color32::from_rgb(255, 249, 251),
+                    Color32::from_rgb(44, 37, 59),
+                ] {
+                    let (r, _) = u.allocate_exact_size(vec2(218., 140.), Sense::hover());
+                    u.painter().rect_filled(r, 14., color);
+                    let size = Vec2::splat(self.cfg.size as f32 / c.pixels_per_point());
+                    let p = r.center() - size * 0.5;
+                    let d = c.pixels_per_point();
+                    let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
+                    u.painter().image(
+                        tex.id(),
+                        Rect::from_min_size(p, size),
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                }
             });
-            u.add(Slider::new(&mut self.cfg.size, 24..=128).text("px"));
+            if u.button(&l[177]).clicked() {
+                let mut copy = self.db[i].clone();
+                copy.name = format!("{} +", copy.name.chars().take(24).collect::<String>());
+                self.add(c, copy)?;
+                self.cfg.fav.insert(self.db[self.pick].name.clone());
+                self.preview = false;
+                return Ok(());
+            }
             u.horizontal_wrapped(|u| {
                 if button(u, &l[22], a) {
                     self.apply(c, i, None)
@@ -777,17 +814,20 @@ impl App {
                 {
                     p.set_extension("cute");
                     let mut t = self.db[i].clone();
+                    let border = t.border;
+                    t.border = 0;
                     for r in 0..17 {
                         if !t.roles.contains_key(&r) {
                             t.roles.insert(r, library::hex(&t.clip(r, 96)?.encode()));
                         }
                     }
+                    t.border = border;
                     let b = serde_json::to_vec(&t)?;
                     ensure!(b.len() <= 20_000_000, "20 MB");
                     fs::write(p, b)?;
                     self.note(c, l[52].clone())
                 }
-                if i >= 34 {
+                if i >= art::NAMES.len() {
                     if u.button(&l[30]).clicked()
                         && let Some(p) = crate::choose()
                     {
@@ -914,12 +954,16 @@ impl App {
             3 => {
                 if button(
                     u,
-                    format!("{}   PNG / SVG / CUR / ANI", l[25]),
+                    format!("{}   PNG / SVG / GIF / WebM / CUR / ANI", l[25]),
                     self.accent(),
                 ) && let Some(p) = crate::choose()
                 {
                     self.job(&c, move || Ok(Event::Edit(codec::import(&p)?)))
                 }
+                u.small(format!(
+                    "GIF / WebM · 64 {}   ·   WebM → FFmpeg   ·   20 MB",
+                    l[88]
+                ));
                 let act = card(u)
                     .show(u, |u| self.editor.show(u, l, &mut self.role))
                     .inner?;
@@ -939,6 +983,7 @@ impl App {
                         t.name = format!("Custom #{}", self.db.len())
                     }
                     let clip = self.editor.out.as_ref().unwrap();
+                    t.border = 0;
                     t.roles.insert(self.role, library::hex(&clip.encode()));
                     t.cover = Some(library::hex(&codec::cur(&clip.frames[0], clip.hot)));
                     self.add(&c, t)?;
@@ -955,7 +1000,7 @@ impl App {
                             u.image((self.happy.as_ref().unwrap().id(), Vec2::splat(145.)));
                             u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
-                            u.label(format!("34 × 17   ·   {}", l[55]));
+                            u.label(format!("46 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
                         if let Some(v) = self.update_available.clone() {
@@ -1051,7 +1096,9 @@ impl eframe::App for App {
         }
 
         if (self.page == 0
-            || (self.page == 3 && self.editor.out.as_ref().is_some_and(|x| x.frames.len() > 1))
+            || (self.page == 3
+                && !self.editor.paused
+                && self.editor.out.as_ref().is_some_and(|x| x.frames.len() > 1))
             || (self.preview && self.cache.as_ref().is_some_and(|x| x.2.frames.len() > 1))
             || self.until > now)
             && !c.input(|i| i.viewport().minimized.unwrap_or(false))
@@ -1275,7 +1322,7 @@ impl eframe::App for App {
             if self.smoke.is_multiple_of(24) {
                 self.page = step.min(7);
                 if step == 13 {
-                    self.update_available = Some(semver::Version::new(2, 0, 2));
+                    self.update_available = Some(semver::Version::new(2, 1, 1));
                     self.offer = true;
                 }
                 if step == 3 {
@@ -1301,8 +1348,8 @@ impl eframe::App for App {
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
                 }
                 if step == 8 {
-                    self.open(7);
-                    self.role = 2
+                    self.open(42);
+                    self.role = 0
                 }
             }
             if step == 13 && self.smoke % 24 == 10 {
@@ -1362,7 +1409,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 177);
+            assert_eq!(l.len(), 189);
             assert!(!l.iter().any(String::is_empty))
         }
     }

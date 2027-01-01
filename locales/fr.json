@@ -175,5 +175,17 @@
   "s",
   "Rechercher les mises à jour au démarrage",
   "Plus tard",
-  "Installer la mise à jour depuis GitHub ? CuteCursor redémarrera automatiquement. Enregistrez vos modifications avant de continuer."
+  "Installer la mise à jour depuis GitHub ? CuteCursor redémarrera automatiquement. Enregistrez vos modifications avant de continuer.",
+  "Enregistrer une copie dans les favoris",
+  "Expressions en courant et au clic",
+  "Son du clic",
+  "Jeux en fenêtre séparés par des virgules",
+  "Pétales",
+  "Miroir",
+  "Rotation",
+  "Ordre inverse",
+  "Vitesse",
+  "Pause",
+  "Image",
+  "Réinitialiser"
 ]

@@ -5,7 +5,9 @@ mod chase;
 mod codec;
 mod editor;
 mod library;
+mod media;
 mod motion;
+mod stickers;
 mod studio;
 mod style;
 mod system;
@@ -15,7 +17,7 @@ mod updater;
 use eframe::egui::*;
 fn choose() -> Option<std::path::PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Cursor", &["png", "svg", "cur", "ani"])
+        .add_filter("Cursor", &["png", "svg", "cur", "ani", "gif", "webm"])
         .pick_file()
 }
 fn roles(u: &mut Ui, l: &[String], role: &mut usize) {
