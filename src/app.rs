@@ -33,6 +33,8 @@ fn locale(i: usize) -> Vec<String> {
 }
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Config {
+    #[serde(default = "check_by_default")]
+    check_updates: bool,
     #[serde(default)]
     active_pet: Option<crate::motion::Pet>,
     #[serde(default)]
@@ -52,10 +54,14 @@ struct Config {
     fav: HashSet<String>,
     history: VecDeque<String>,
 }
+fn check_by_default() -> bool {
+    true
+}
 impl Default for Config {
     fn default() -> Self {
         let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 1023;
         Self {
+            check_updates: true,
             saved_pets: Default::default(),
             active_pet: None,
             pet: Default::default(),
@@ -86,12 +92,27 @@ enum Event {
     Update(Option<semver::Version>),
     Installed,
 }
+fn background_check(
+    check: impl FnOnce() -> Result<Option<semver::Version>> + Send + 'static,
+    done: impl FnOnce(Option<semver::Version>) + Send + 'static,
+) -> Receiver<Option<semver::Version>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let found = check().ok().flatten();
+        if tx.send(found.clone()).is_ok() {
+            done(found);
+        }
+    });
+    rx
+}
 pub struct App {
     play: play::Play,
     styled: Option<(bool, [u8; 3])>,
     pending: bool,
     update_available: Option<semver::Version>,
     installed: bool,
+    startup_check: Option<Receiver<Option<semver::Version>>>,
+    offer: bool,
     cfg: Config,
     db: Vec<Theme>,
     faces: Vec<TextureHandle>,
@@ -208,6 +229,8 @@ impl App {
             pending: false,
             update_available: None,
             installed: false,
+            startup_check: None,
+            offer: false,
             cfg,
             db,
             faces,
@@ -234,6 +257,70 @@ impl App {
             #[cfg(feature = "screens")]
             smoke: 0,
         })
+    }
+    fn check_at_start(&mut self, c: &Context) {
+        if !self.cfg.check_updates {
+            return;
+        }
+        #[cfg(feature = "screens")]
+        if std::env::var_os("CUTECURSOR_SCREEN_TEST").is_some() {
+            return;
+        }
+        let notifier = if self.cfg.notes && std::env::args_os().any(|a| a == "--tray") {
+            self.tray.as_ref().map(Tray::notifier)
+        } else {
+            None
+        };
+        let title = locale(self.cfg.lang)[59].clone();
+        let ctx = c.clone();
+        self.startup_check = Some(background_check(crate::updater::latest, move |version| {
+            if let (Some(notify), Some(v)) = (notifier, version) {
+                notify(format!("{title} · v{v}"));
+            }
+            ctx.request_repaint();
+        }));
+    }
+    fn install_update(&mut self, c: &Context, v: semver::Version) {
+        self.offer = false;
+        self.job(c, move || {
+            crate::updater::install(v)?;
+            Ok(Event::Installed)
+        })
+    }
+    fn update_prompt(&mut self, c: &Context, l: &[String]) {
+        if let Some(rx) = &self.startup_check {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Ok(Some(v)) if self.cfg.check_updates => {
+                    self.update_available = Some(v);
+                    self.offer = true;
+                }
+                _ => {}
+            }
+            self.startup_check = None;
+        }
+        if self.offer
+            && !self.preview
+            && self.rx.is_none()
+            && let Some(v) = self.update_available.clone()
+        {
+            let response = Modal::new(Id::new("update-offer")).show(c, |u| {
+                u.set_width(370.);
+                u.heading(format!("{}  ·  {v}", l[59]));
+                u.label(&l[176]);
+                u.horizontal(|u| {
+                    if button(u, &l[122], self.accent()) {
+                        self.install_update(c, v);
+                    }
+                    if u.button(&l[175]).clicked() {
+                        self.offer = false;
+                    }
+                });
+            });
+            if response.should_close() {
+                self.offer = false;
+            }
+        }
     }
     fn note(&mut self, c: &Context, msg: String) {
         self.toast = msg;
@@ -756,6 +843,7 @@ impl App {
             .show(u, |u| -> Result<()> {
                 u.set_width(u.available_width());
                 u.heading(&l[68]);
+                toggle(u, &mut self.cfg.check_updates, &l[174]);
                 if toggle(u, &mut self.auto, &l[35])
                     && let Err(e) = system::startup(self.auto)
                 {
@@ -855,7 +943,7 @@ impl App {
                     .show(u, |u| -> Result<()> {
                         u.vertical_centered(|u| {
                             u.image((self.happy.id(), Vec2::splat(145.)));
-                            u.heading("CuteCursor  2.0.0");
+                            u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
                             u.label(format!("34 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
@@ -864,11 +952,10 @@ impl App {
                             u.label(&l[123]);
                         } else if let Some(v) = self.update_available.clone() {
                             if u.button(format!("{} · v{v}", l[122])).clicked() {
-                                self.job(&c, move || {
-                                    crate::updater::install(v)?;
-                                    Ok(Event::Installed)
-                                })
+                                self.install_update(&c, v)
                             }
+                        } else if self.startup_check.is_some() {
+                            u.spinner();
                         } else if u.button(format!("GitHub · {}", l[44])).clicked() {
                             self.job(&c, || Ok(Event::Update(crate::updater::latest()?)))
                         }
@@ -885,6 +972,9 @@ impl eframe::App for App {
         self.play.run = None;
     }
     fn update(&mut self, c: &Context, _: &mut eframe::Frame) {
+        if self.styled.is_none() {
+            self.check_at_start(c);
+        }
         if self.styled.is_none()
             && self.tray.is_some()
             && std::env::args_os().any(|a| a == "--tray")
@@ -1052,6 +1142,7 @@ impl eframe::App for App {
             self.preview = false;
             self.note(c, format!("{e:#}"))
         }
+        self.update_prompt(c, l);
         self.cfg.active_pet = self.play.active.clone();
         if before != self.cfg {
             self.pending = true
@@ -1094,6 +1185,10 @@ impl eframe::App for App {
             let step = self.smoke / 24;
             if self.smoke.is_multiple_of(24) {
                 self.page = step.min(7);
+                if step == 13 {
+                    self.update_available = Some(semver::Version::new(2, 0, 2));
+                    self.offer = true;
+                }
                 if step == 3 {
                     self.editor.load(self.db[4].clip(2, 48).unwrap()).unwrap()
                 }
@@ -1120,6 +1215,9 @@ impl eframe::App for App {
                     self.open(7);
                     self.role = 2
                 }
+            }
+            if step == 13 && self.smoke % 24 == 10 {
+                std::thread::sleep(Duration::from_millis(250));
             }
             if self.smoke % 24 == 20 {
                 c.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()))
@@ -1154,10 +1252,28 @@ impl eframe::App for App {
 mod tests {
     use super::*;
     #[test]
+    fn offline_start() {
+        let rx = background_check(|| anyhow::bail!("offline"), |_| {});
+        assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap().is_none());
+    }
+    #[test]
+    fn upgrade_settings() {
+        let mut old = serde_json::to_value(Config::default()).unwrap();
+        old.as_object_mut().unwrap().remove("check_updates");
+        let mut cfg: Config = serde_json::from_value(old).unwrap();
+        assert!(cfg.check_updates);
+        cfg.check_updates = false;
+        assert!(
+            !serde_json::from_slice::<Config>(&serde_json::to_vec(&cfg).unwrap())
+                .unwrap()
+                .check_updates
+        );
+    }
+    #[test]
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 174);
+            assert_eq!(l.len(), 177);
             assert!(!l.iter().any(String::is_empty))
         }
     }

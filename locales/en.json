@@ -172,5 +172,8 @@
   "Colors",
   "Details",
   "Profile",
-  "s"
+  "s",
+  "Check for updates at startup",
+  "Later",
+  "Download and install the update from GitHub? Restart CuteCursor after installation."
 ]

@@ -16,7 +16,7 @@ fn fetch(url: &str, limit: usize) -> Result<Vec<u8>> {
             "--proto-redir",
             "=https",
             "--max-time",
-            "120",
+            if limit == 524288 { "12" } else { "120" },
             "--max-filesize",
             &limit.to_string(),
             "-A",
@@ -36,13 +36,31 @@ pub fn latest() -> Result<Option<Version>> {
         "https://api.github.com/repos/JAFLina/CuteCursor/releases/latest",
         524288,
     )?)?;
+    newer_release(&data)
+}
+fn newer_release(data: &serde_json::Value) -> Result<Option<Version>> {
     let v = Version::parse(
         data["tag_name"]
             .as_str()
             .and_then(|s| s.strip_prefix('v'))
             .context("GitHub tag")?,
     )?;
-    Ok((v > Version::parse(env!("CARGO_PKG_VERSION"))?).then_some(v))
+    if !v.pre.is_empty()
+        || v <= Version::parse(env!("CARGO_PKG_VERSION"))?
+        || data["draft"] == true
+        || data["prerelease"] == true
+    {
+        return Ok(None);
+    }
+    for required in ["CuteCursor.exe", "SHA256.txt"] {
+        ensure!(
+            data["assets"].as_array().is_some_and(|files| files
+                .iter()
+                .any(|a| a["name"] == required && a["state"] == "uploaded")),
+            "GitHub: {required}"
+        );
+    }
+    Ok(Some(v))
 }
 fn verify(bytes: &[u8], manifest: &[u8]) -> Result<()> {
     let expected = format!("{:x}  CuteCursor.exe", Sha256::digest(bytes));
@@ -88,4 +106,22 @@ fn check_digest() {
     assert!(verify(b, good.as_bytes()).is_ok());
     assert!(verify(b"MZOther", good.as_bytes()).is_err());
     assert!(verify(b, good.replace(".exe", ".zip").as_bytes()).is_err());
+}
+#[test]
+fn offer_only_complete_newer_release() {
+    let mut release = serde_json::json!({"tag_name":"v999.0.0","assets":[{"name":"CuteCursor.exe","state":"uploaded"},{"name":"SHA256.txt","state":"uploaded"}]});
+    assert!(newer_release(&release).unwrap().is_some());
+    release["prerelease"] = true.into();
+    assert!(newer_release(&release).unwrap().is_none());
+    release["prerelease"] = false.into();
+    release["assets"][0]["state"] = "starter".into();
+    assert!(newer_release(&release).is_err());
+    for tag in [
+        format!("v{}", env!("CARGO_PKG_VERSION")),
+        "v1.3.0".into(),
+        "v999.0.0-beta.1".into(),
+    ] {
+        release["tag_name"] = tag.into();
+        assert!(newer_release(&release).unwrap().is_none());
+    }
 }

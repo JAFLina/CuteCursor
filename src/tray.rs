@@ -84,7 +84,7 @@ impl Tray {
                 }
                 if m.message == WM_APP + 2 {
                     let id = match m.lParam as u32 {
-                        WM_LBUTTONUP => 1,
+                        WM_LBUTTONUP | NIN_BALLOONUSERCLICK => 1,
                         WM_RBUTTONUP => {
                             let menu = CreatePopupMenu();
                             for (i, s) in labels.iter().enumerate() {
@@ -126,11 +126,19 @@ impl Tray {
         let hwnd = wait.recv().ok()?;
         Some(Self { hwnd, rx, tx })
     }
-    pub fn note(&self, s: String) {
-        let _ = self.tx.send(s);
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_APP + 3, 0, 0);
+    pub fn notifier(&self) -> impl Fn(String) + Send + 'static + use<> {
+        let tx = self.tx.clone();
+        let hwnd = self.hwnd;
+        move |s| {
+            if tx.send(s).is_ok() {
+                unsafe {
+                    PostMessageW(hwnd as HWND, WM_APP + 3, 0, 0);
+                }
+            }
         }
+    }
+    pub fn note(&self, s: String) {
+        self.notifier()(s)
     }
 }
 impl Drop for Tray {
@@ -150,7 +158,12 @@ fn shell_icon() {
     )
     .unwrap();
     unsafe {
-        PostMessageW(tray.hwnd as HWND, WM_APP + 2, 1, WM_LBUTTONUP as isize);
+        PostMessageW(
+            tray.hwnd as HWND,
+            WM_APP + 2,
+            1,
+            NIN_BALLOONUSERCLICK as isize,
+        );
     }
     assert_eq!(
         tray.rx
