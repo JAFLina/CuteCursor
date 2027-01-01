@@ -207,5 +207,8 @@
   "La mascota y los sonidos seguirán activos. Sal desde el menú del icono.",
   "Sí, minimizar",
   "No, salir",
-  "Cancelar"
+  "Cancelar",
+  "Importar",
+  "Volumen",
+  "Sonido no disponible. MP3, WAV, OGG Vorbis o FLAC de hasta 10 s y 20 MB."
 ]

@@ -36,7 +36,10 @@ struct Config {
     #[serde(default)]
     tray_decided: bool,
     #[serde(default)]
+    #[serde(skip_serializing)]
     sound: usize,
+    #[serde(default)]
+    sounds: crate::sounds::Settings,
     #[serde(default)]
     bindings: Vec<crate::click::Binding>,
     #[serde(default)]
@@ -62,22 +65,6 @@ struct Config {
     fav: HashSet<String>,
     history: VecDeque<String>,
 }
-fn sound_controls(u: &mut Ui, l: &[String], sound: &mut usize) {
-    u.horizontal_wrapped(|u| {
-        u.label(&l[196]);
-        let old = *sound;
-        ComboBox::from_id_salt("click_sound")
-            .selected_text(&l[197 + *sound])
-            .show_ui(u, |u| {
-                for i in 0..=6 {
-                    u.selectable_value(sound, i, &l[197 + i]);
-                }
-            });
-        if *sound != 0 && (old != *sound || u.small_button(&l[168]).clicked()) {
-            crate::motion::pop(*sound);
-        }
-    });
-}
 fn check_by_default() -> bool {
     true
 }
@@ -87,6 +74,7 @@ impl Default for Config {
         Self {
             tray_decided: false,
             sound: 0,
+            sounds: Default::default(),
             bindings: vec![],
             click_reactions: true,
             check_updates: true,
@@ -136,6 +124,7 @@ fn background_check(
 pub struct App {
     play: play::Play,
     styled: Option<(bool, [u8; 3])>,
+    refresh_audio: bool,
     pending: bool,
     update_available: Option<semver::Version>,
     installed: Option<std::path::PathBuf>,
@@ -196,7 +185,10 @@ impl App {
             cfg.click_reactions = true;
         }
         cfg.tray_decided |= cfg.tray;
-        cfg.sound = cfg.sound.min(6);
+        if cfg.sound != 0 {
+            cfg.sounds.choice = [cfg.sound.min(6); 2];
+            cfg.sound = 0;
+        }
         cfg.lang = cfg.lang.min(4);
         cfg.size = cfg.size.clamp(24, 128);
         let mut db: Vec<_> = (0..art::NAMES.len()).map(Theme::builtin).collect();
@@ -262,9 +254,10 @@ impl App {
         let l = locale(cfg.lang);
         let tray = Tray::start(ctx.clone(), [l[46].clone(), l[9].clone(), l[45].clone()]);
         Ok(Self {
-            watch: crate::click::Watch::start(&cfg.bindings, cfg.sound),
+            watch: crate::click::Watch::start(&cfg.bindings, cfg.sounds.pair()),
             play,
             styled: None,
+            refresh_audio: false,
             pending: false,
             update_available: None,
             installed: None,
@@ -989,7 +982,7 @@ impl App {
             .show(u, |u| -> Result<()> {
                 u.set_width(u.available_width());
                 u.heading(&l[68]);
-                sound_controls(u, l, &mut self.cfg.sound);
+                self.cfg.sounds.controls(u, l)?;
                 toggle(u, &mut self.cfg.check_updates, &l[174]);
                 if toggle(u, &mut self.auto, &l[35])
                     && let Err(e) = system::startup(self.auto)
@@ -1426,9 +1419,12 @@ impl eframe::App for App {
                 });
             });
         }
-        if before.sound != self.cfg.sound || before.bindings != self.cfg.bindings {
+        self.refresh_audio |=
+            before.sounds != self.cfg.sounds || before.bindings != self.cfg.bindings;
+        if self.refresh_audio && !c.input(|i| i.pointer.primary_down()) {
+            self.refresh_audio = false;
             self.watch = None;
-            self.watch = crate::click::Watch::start(&self.cfg.bindings, self.cfg.sound);
+            self.watch = crate::click::Watch::start(&self.cfg.bindings, self.cfg.sounds.pair());
         }
         self.cfg.active_pet = self.play.active.clone();
         if before != self.cfg {
@@ -1476,6 +1472,9 @@ impl eframe::App for App {
             let step = self.smoke / 24;
             if self.smoke.is_multiple_of(24) {
                 self.page = step.min(7);
+                if step == 5 {
+                    self.cfg.sounds.choice = [6, 1];
+                }
                 if step == 14 {
                     self.offer = false;
                     self.ask_close = true;
@@ -1571,7 +1570,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 209);
+            assert_eq!(l.len(), 212);
             assert!(!l.iter().any(String::is_empty))
         }
     }

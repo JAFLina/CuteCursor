@@ -9,6 +9,7 @@ mod editor;
 mod library;
 mod media;
 mod motion;
+mod sounds;
 mod stickers;
 mod studio;
 mod style;
@@ -82,6 +83,9 @@ fn show(state: Rc<RefCell<app::App>>, light: bool) -> eframe::Result<()> {
     )
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(instance) = tray::Instance::acquire()? else {
+        return Ok(());
+    };
     let state = Rc::new(RefCell::new(app::App::new(&Context::default())?));
     let mut hide = std::env::args_os().any(|a| a == "--tray");
     let mut light = std::env::var_os("WGPU_BACKEND").is_none();
@@ -99,6 +103,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let restart = state.borrow().restart_path();
         if let Some(path) = restart {
             drop(state);
+            drop(instance);
             std::process::Command::new(path).spawn()?;
             break;
         }

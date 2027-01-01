@@ -207,5 +207,8 @@
   "Your pet and sounds will stay active. Exit from the tray menu.",
   "Yes, use tray",
   "No, exit",
-  "Cancel"
+  "Cancel",
+  "Import",
+  "Volume",
+  "Cannot open sound. Use MP3, WAV, OGG Vorbis or FLAC up to 10 seconds and 20 MB."
 ]

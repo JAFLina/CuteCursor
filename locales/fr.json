@@ -207,5 +207,8 @@
   "Les sons et l’animal restent actifs. Quittez via le menu de l’icône.",
   "Oui, réduire",
   "Non, quitter",
-  "Annuler"
+  "Annuler",
+  "Importer",
+  "Volume",
+  "Son indisponible. MP3, WAV, OGG Vorbis ou FLAC de 10 s et 20 Mo maximum."
 ]

@@ -171,7 +171,7 @@ pub fn start(p: Pet) -> Result<Running> {
     if p.look.direct {
         let roles = crate::target::direct_bindings(&p)?;
         let (stop, rx) = channel();
-        let thread = std::thread::spawn(move || crate::click::listen(roles, 0, rx));
+        let thread = std::thread::spawn(move || crate::click::listen(roles, [None, None], rx));
         return Ok(Running {
             #[cfg(test)]
             hwnd: 0,
@@ -742,11 +742,7 @@ fn listed_game(list: &str) -> bool {
             .any(|name| name.trim().eq_ignore_ascii_case(exe))
     }
 }
-pub fn pop(kind: usize) -> bool {
-    #[link(name = "winmm")]
-    unsafe extern "system" {
-        fn PlaySoundW(data: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
-    }
+pub fn builtin_sound(kind: usize) -> Option<&'static [u16]> {
     static SOUND: std::sync::LazyLock<[Vec<u16>; 5]> = std::sync::LazyLock::new(|| {
         std::array::from_fn(|k| {
             let mut b = b"RIFF".to_vec();
@@ -795,25 +791,9 @@ pub fn pop(kind: usize) -> bool {
             .map(|p| u16::from_le_bytes(*p))
             .collect()
     });
-    let Some(data) = (if kind == 6 {
-        Some(&*AM)
+    if kind == 6 {
+        Some(&AM)
     } else {
-        kind.checked_sub(1).and_then(|i| SOUND.get(i))
-    }) else {
-        return false;
-    };
-    unsafe { PlaySoundW(data.as_ptr(), std::ptr::null_mut(), 1 | 2 | 4) != 0 }
-}
-#[test]
-#[ignore = "Plays the six click sounds once"]
-fn play_clicks() {
-    assert!(!pop(0));
-    for i in 1..=6 {
-        assert!(pop(i), "sound {i}");
-        std::thread::sleep(std::time::Duration::from_millis(if i == 6 {
-            500
-        } else {
-            180
-        }));
+        SOUND.get(kind.checked_sub(1)?).map(Vec::as_slice)
     }
 }

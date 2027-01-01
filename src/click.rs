@@ -45,7 +45,7 @@ impl Binding {
     }
 }
 pub struct Watch(mpsc::Sender<()>, Option<thread::JoinHandle<()>>);
-pub fn listen(mut roles: Vec<Binding>, sound: usize, rx: mpsc::Receiver<()>) {
+pub fn listen(mut roles: Vec<Binding>, sounds: crate::sounds::Pair, rx: mpsc::Receiver<()>) {
     let mut held = 0;
     loop {
         let stop = !matches!(
@@ -58,8 +58,12 @@ pub fn listen(mut roles: Vec<Binding>, sound: usize, rx: mpsc::Receiver<()>) {
             unsafe { u8::from(GetAsyncKeyState(1) < 0) | (u8::from(GetAsyncKeyState(2) < 0) << 1) }
         };
         if buttons != held {
-            if sound != 0 && buttons & !held != 0 {
-                crate::motion::pop(sound);
+            for (i, wave) in sounds.iter().enumerate() {
+                if buttons & !held & (1 << i) != 0
+                    && let Some(data) = wave
+                {
+                    crate::sounds::play(data);
+                }
             }
             let button = |bits: u8| if bits & 1 != 0 { 1 } else { bits };
             if button(held) != button(buttons) {
@@ -79,13 +83,13 @@ pub fn listen(mut roles: Vec<Binding>, sound: usize, rx: mpsc::Receiver<()>) {
     }
 }
 impl Watch {
-    pub fn start(bindings: &[Binding], sound: usize) -> Option<Self> {
+    pub fn start(bindings: &[Binding], sounds: crate::sounds::Pair) -> Option<Self> {
         let roles: Vec<_> = bindings.iter().filter(|b| b.current()).cloned().collect();
-        if roles.is_empty() && sound == 0 {
+        if roles.is_empty() && sounds.iter().all(Option::is_none) {
             return None;
         }
         let (tx, rx) = mpsc::channel();
-        let worker = thread::spawn(move || listen(roles, sound, rx));
+        let worker = thread::spawn(move || listen(roles, sounds, rx));
         Some(Self(tx, Some(worker)))
     }
 }

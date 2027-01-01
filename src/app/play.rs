@@ -365,7 +365,7 @@ impl App {
                                 }
                                 1 => {
                                     toggle(u, &mut look.emotions, &l[178]);
-                                    sound_controls(u, l, &mut self.cfg.sound);
+                                    self.cfg.sounds.controls(u, l)?;
                                     if !look.direct {
                                         options(u, &mut look.gait, &l[145..149]);
                                     }

@@ -25,6 +25,61 @@ unsafe extern "system" fn tray_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         DefWindowProcW(w, msg, wp, lp)
     }
 }
+// Held across renderer restarts, including the wait in the tray.
+pub struct Instance(HANDLE);
+impl Instance {
+    pub fn acquire() -> std::io::Result<Option<Self>> {
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        unsafe {
+            let mutex = CreateMutexW(null_mut(), 0, wide(r"Local\CuteCursor.Singleton").as_ptr());
+            if mutex.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return Ok(Some(Self(mutex)));
+            }
+            CloseHandle(mutex);
+            if std::env::args_os().any(|a| a == "--tray") {
+                return Ok(None);
+            }
+            // A second launch can race the first window's creation.
+            let class = wide("CuteCursorTrayWindow");
+            let title = wide("CuteCursor");
+            for _ in 0..100 {
+                let tray = FindWindowW(class.as_ptr(), wide("CuteCursorTray").as_ptr());
+                let main = FindWindowW(null_mut(), title.as_ptr());
+                if !tray.is_null() || !main.is_null() {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(if tray.is_null() { main } else { tray }, &mut pid);
+                    AllowSetForegroundWindow(pid);
+                    let mut owner = 0;
+                    if !main.is_null() {
+                        GetWindowThreadProcessId(main, &mut owner);
+                        if owner == pid {
+                            if IsIconic(main) != 0 {
+                                ShowWindowAsync(main, SW_RESTORE);
+                            }
+                            SetForegroundWindow(main);
+                        }
+                    }
+                    if !tray.is_null() {
+                        PostMessageW(tray, WM_APP + 5, 1, WM_LBUTTONUP as isize);
+                    }
+                    return Ok(None);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            Ok(None)
+        }
+    }
+}
+impl Drop for Instance {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
 pub struct Tray {
     hwnd: isize,
     context: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
