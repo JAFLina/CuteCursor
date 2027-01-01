@@ -138,9 +138,17 @@ pub fn temporary(paths: &[(usize, PathBuf)]) -> Result<()> {
     for (i, p) in paths {
         v[*i] = Some((1, p.to_str().context("Unicode")?.to_reg_value().bytes));
     }
-    let result = values(&k, &v).and_then(|_| reload(0));
-    if let Err(e) = values(&k, &old) {
-        values(&k, &old)?;
+    temporary_values(&k, &old, &v)
+}
+pub fn game_cursors() -> Result<()> {
+    let k = user().open_subkey_with_flags(r"Control Panel\Cursors", KEY_READ | KEY_SET_VALUE)?;
+    let old = snapshot(&k)?;
+    temporary_values(&k, &old, &default_values()?)
+}
+fn temporary_values(k: &RegKey, old: &Snapshot, v: &Snapshot) -> Result<()> {
+    let result = values(k, v).and_then(|_| reload(0));
+    if let Err(e) = values(k, old) {
+        values(k, old)?;
         reload(0)?;
         return Err(e);
     }
@@ -181,6 +189,9 @@ pub fn restore(name: &str) -> Result<()> {
     commit(snap)
 }
 pub fn defaults() -> Result<()> {
+    commit(default_values()?)
+}
+fn default_values() -> Result<Snapshot> {
     let mut v = snapshot(&key()?)?;
     for (i, s) in [
         "arrow", "helpsel", "working", "busy", "cross", "beam", "pen", "unavail", "ns", "ew",
@@ -208,7 +219,7 @@ pub fn defaults() -> Result<()> {
     }
     v[17] = Some((1, "Windows Default".to_reg_value().bytes));
     v[18] = Some((4, 2u32.to_le_bytes().to_vec()));
-    commit(v)
+    Ok(v)
 }
 pub fn validate(p: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;

@@ -16,6 +16,9 @@ pub fn fur(i: usize) -> [u8; 3] {
     }
     c
 }
+pub fn portrait(p: &Pet) -> String {
+    pose(p, 48)
+}
 fn pose(p: &Pet, id: usize) -> String {
     let i = p.animal.unwrap();
     let [r, g, b] = p.fur;
@@ -29,10 +32,16 @@ fn pose(p: &Pet, id: usize) -> String {
     let back = !rest && matches!(dir, 5..=7);
     let a = if rest { 0. } else { (id % 6) as f32 * TAU / 6. };
     let sway = if rest { 0. } else { a.sin() * 7. };
+    let moving = !rest && !attack;
     let lift = if rest {
         (id % 2) as f32 * 2.
     } else {
-        a.sin().max(0.) * 9.
+        match p.look.gait {
+            1 if moving => a.sin().abs() * 13.,
+            2 if moving => 5. + a.sin() * 4.,
+            3 if moving => a.sin().max(0.) * 4.,
+            _ => a.sin().max(0.) * 9.,
+        }
     };
     let side = !rest && !matches!(dir, 2 | 6);
     let mirror = if matches!(dir, 0 | 1 | 7) {
@@ -40,7 +49,7 @@ fn pose(p: &Pet, id: usize) -> String {
     } else {
         ""
     };
-    let x = if side { 35 } else { 48 };
+    let x: i32 = if side { 35 } else { 48 };
     let y = if sleep {
         66.
     } else if rest {
@@ -108,6 +117,13 @@ fn pose(p: &Pet, id: usize) -> String {
             base + 2.
         )
     }
+    if moving && p.look.gait == 2 {
+        let flap = 28. * a.cos();
+        scene += &format!(
+            "<g transform='translate({bx} {base})' fill='#fff5fd' stroke='{}'><path transform='rotate({flap})' d='M0 0Q-25 -45 -40 -24Q-43 -17 -34 -14Q-41 -1 -26 -4Q-23 11 0 0'/><path transform='scale(-1 1) rotate({flap})' d='M0 0Q-25 -45 -40 -24Q-43 -17 -34 -14Q-41 -1 -26 -4Q-23 11 0 0'/></g>",
+            crate::studio::hex(p.look.accent)
+        );
+    }
     if !sleep {
         for (u, v) in [
             (bx + 11, base + 15.),
@@ -115,7 +131,13 @@ fn pose(p: &Pet, id: usize) -> String {
             (x - 10, y + 16.),
             (x + 10, y + 16.),
         ] {
-            let dx = if side { sway } else { 0. };
+            let dx = if moving && p.look.gait == 3 && (u - x).abs() <= 10 {
+                -8. + a.cos() * 7.
+            } else if side {
+                sway
+            } else {
+                0.
+            };
             let dy = if u > x { a.cos() * 3. } else { -a.cos() * 3. };
             scene += &format!(
                 "<ellipse cx='{}' cy='{}' rx='6' ry='10' transform='rotate({} {u} {v})'/>",
@@ -133,6 +155,12 @@ fn pose(p: &Pet, id: usize) -> String {
         "<g transform='translate({} {y})'>",
         if sleep { 36 } else { x }
     );
+    if p.look.scarf && !sleep {
+        scene += &format!(
+            "<path fill='{}' stroke='#fff5eb' stroke-width='1.5' d='M-19 10Q0 22 18 10L18 19L10 22L20 30L12 34L4 22Q-10 23 -19 18Z'/>",
+            crate::studio::hex(p.look.accent)
+        );
+    }
     if sleep {
         scene += "<g transform='rotate(63) scale(.8)'>";
         scene += &ears;
@@ -141,6 +169,7 @@ fn pose(p: &Pet, id: usize) -> String {
         scene += &ears
     }
     scene += "<ellipse rx='23' ry='19'/>";
+    scene += &p.look.markings();
     if !back {
         let shift = if side || rest { -5 } else { 0 };
         scene += &format!("<g transform='translate({shift} 2)' stroke='none'>");
@@ -169,16 +198,25 @@ fn pose(p: &Pet, id: usize) -> String {
         } else {
             "#392732"
         };
-        if sleep || matches!(i, 3 | 12) {
+        let custom = p.look.eyes.map(crate::studio::hex);
+        let eye = custom.as_deref().unwrap_or(eye);
+        if sleep || (custom.is_none() && matches!(i, 3 | 12)) {
             scene += &format!(
                 "<path d='M-14 0q4 4 8 0M6 0q4 4 8 0' fill='none' stroke='{eye}' stroke-width='2.5'/>"
             )
         } else {
             scene += &format!(
-                "<g fill='{eye}'><ellipse cx='-10' rx='3.3' ry='4.4'/><ellipse cx='10' rx='3.3' ry='4.4'/></g><path stroke='white' d='M-11 -2h.7M9 -2h.7'/><path stroke='#f49b91' stroke-width='3' d='M-15 5h3M12 5h3'/>"
+                "<g fill='{eye}'><ellipse cx='-10' rx='3.3' ry='4.4'/><ellipse cx='10' rx='3.3' ry='4.4'/></g><path stroke='white' d='M-11 -2h.7M9 -2h.7'/><path stroke='{}' stroke-width='3' d='M-15 5h3M12 5h3'/>",
+                crate::studio::hex(p.look.accent)
             )
         }
+        if p.look.accessory == 4 && !sleep {
+            scene += &p.look.hat(false);
+        }
         scene += "</g>";
+    }
+    if p.look.accessory != 4 {
+        scene += &p.look.hat(back);
     }
     scene += "</g>";
     if back {
@@ -216,7 +254,11 @@ fn pose(p: &Pet, id: usize) -> String {
 pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> {
     ensure!(p.animal.is_some_and(|i| i <= BUNNY) && id < 76);
     let pose = pose(p, id);
-    let body = format!("<g transform='translate(9 12) scale(.82)'>{pose}</g>");
+    let body = if p.look.width > 2 || matches!(p.look.gait, 1 | 2) || p.look.accessory == 2 {
+        format!("<g transform='translate(16 19) scale(.68)'>{pose}</g>")
+    } else {
+        format!("<g transform='translate(9 12) scale(.82)'>{pose}</g>")
+    };
     let svg = if dot {
         format!(
             "<g transform='translate(17 0) scale(.82)'>{body}</g>{}",
@@ -233,7 +275,10 @@ pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> 
     };
     let mut im = art::render(art::svg(&svg).as_bytes(), n)?;
     let alpha: Vec<_> = im.pixels().map(|p| p[3]).collect();
-    let rad = (n / 36).max(1) as i32;
+    if p.look.width == 0 {
+        return Ok(im);
+    }
+    let rad = (n * p.look.width / 72).max(1) as i32;
     for (x, y, pix) in im.enumerate_pixels_mut() {
         if pix[3] == 255 {
             continue;
@@ -258,8 +303,8 @@ pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> 
         }
         if border > 0 {
             let t = pix[3] as u16;
-            for ch in &mut pix.0[..3] {
-                *ch = ((*ch as u16 * t + 255 * (255 - t)) / 255) as u8
+            for (ch, line) in pix.0[..3].iter_mut().zip(p.look.line) {
+                *ch = ((*ch as u16 * t + line as u16 * (255 - t)) / 255) as u8
             }
             pix[3] = border.max(pix[3]);
         }
@@ -288,6 +333,32 @@ pub struct Chase {
     last_target: Option<(f32, f32)>,
 }
 impl Chase {
+    pub fn animate(
+        &mut self,
+        target: (f32, f32),
+        dt: f32,
+        p: &Pet,
+        stage: Option<usize>,
+        action: usize,
+    ) -> (f32, f32, usize) {
+        if let Some(s) = stage {
+            match action {
+                1 => return self.strike(target, p, s),
+                2 => {
+                    let (x, y, _) = self.step(target, dt, p);
+                    self.still = 0.;
+                    return (x, y - p.size as f32 * [0.15, 0.44, 0.16][s], 12 + s);
+                }
+                3 => {
+                    let (x, y, _) = self.step(target, dt, p);
+                    self.still = 0.;
+                    return (x, y, 50 + s % 2);
+                }
+                _ => {}
+            }
+        }
+        self.step(target, dt, p)
+    }
     pub fn strike(&mut self, target: (f32, f32), p: &Pet, stage: usize) -> (f32, f32, usize) {
         let (x, y) = self.pos.unwrap_or((target.0 + 30., target.1 - 30.));
         let angle = (target.1 - y).atan2(target.0 - x);
@@ -303,7 +374,9 @@ impl Chase {
             self.still = 0.;
         }
         let n = p.size as f32;
-        let gap = n * 0.51 + p.offset as f32 + p.targets[p.target].size as f32 * 0.35;
+        let gap = n * (if p.look.gait == 3 { 0.33 } else { 0.51 })
+            + p.offset as f32
+            + p.targets[p.target].size as f32 * 0.35;
         let (x, y) = self.pos.unwrap_or((target.0 + gap, target.1 - gap));
         let (dx, dy) = (target.0 - x, target.1 - y);
         let d = dx.hypot(dy);
@@ -327,7 +400,8 @@ impl Chase {
                 self.dir = ((dy.atan2(dx) * 8. / TAU).round() as i32).rem_euclid(8) as usize;
                 self.dir * 6
             } else {
-                48 + usize::from(self.still >= 2.8) * 2 + (self.still * 2.) as usize % 2
+                48 + usize::from(self.still >= p.look.sleep as f32) * 2
+                    + (self.still * 2.) as usize % 2
             }
         };
         let (x, y) = self.pos.unwrap();

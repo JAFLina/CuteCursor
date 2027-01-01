@@ -6,6 +6,8 @@ use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessagin
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pet {
     #[serde(default)]
+    pub look: crate::studio::Studio,
+    #[serde(default)]
     pub animal: Option<usize>,
     #[serde(default)]
     pub target: usize,
@@ -19,6 +21,7 @@ pub struct Pet {
 impl Default for Pet {
     fn default() -> Self {
         Self {
+            look: Default::default(),
             animal: None,
             target: 0,
             targets: crate::target::defaults(),
@@ -39,16 +42,70 @@ impl Pet {
         }
     }
     pub fn valid(&self) -> bool {
-        self.target < 8
+        self.look.valid()
+            && self.target < 8
             && self.targets.iter().all(|t| (8..=40).contains(&t.size))
             && self.animal.is_none_or(|i| i <= 34)
             && (32..=112).contains(&self.size)
             && (25..=250).contains(&self.speed)
             && (0..=48).contains(&self.offset)
     }
+    pub fn same_scheme(&self, other: &Pet) -> bool {
+        let a = &self.look;
+        let b = &other.look;
+        self.animal == other.animal
+            && self.fur == other.fur
+            && self.size == other.size
+            && self.speed == other.speed
+            && self.target == other.target
+            && self.targets[self.target] == other.targets[other.target]
+            && a.gait == b.gait
+            && a.accessory == b.accessory
+            && a.pattern == b.pattern
+            && a.scarf == b.scarf
+            && a.accent == b.accent
+            && a.eyes == b.eyes
+            && a.width == b.width
+            && a.line == b.line
+    }
     pub fn clip(&self, n: u32, arrow: bool) -> Result<Clip> {
         ensure!((24..=192).contains(&n) && (25..=250).contains(&self.speed));
         crate::chase::clip(self, n, arrow)
+    }
+}
+fn fullscreen() -> bool {
+    unsafe { covers_monitor(GetForegroundWindow()) }
+}
+fn covers_monitor(w: HWND) -> bool {
+    unsafe {
+        if w.is_null() || w == GetDesktopWindow() || w == GetShellWindow() || IsIconic(w) != 0 {
+            return false;
+        }
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(w, class.as_mut_ptr(), 64);
+        if matches!(
+            String::from_utf16_lossy(&class[..len as usize]).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd"
+        ) {
+            return false;
+        }
+        let mut r = std::mem::zeroed::<RECT>();
+        let mut top = std::mem::zeroed::<POINT>();
+        let mut m = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..std::mem::zeroed()
+        };
+        if GetClientRect(w, &mut r) == 0
+            || ClientToScreen(w, &mut top) == 0
+            || GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut m) == 0
+        {
+            return false;
+        }
+        let b = m.rcMonitor;
+        top.x <= b.left
+            && top.y <= b.top
+            && top.x + r.right >= b.right
+            && top.y + r.bottom >= b.bottom
     }
 }
 pub struct Running {
@@ -66,30 +123,43 @@ impl Drop for Running {
     }
 }
 pub fn start(p: Pet) -> Result<Running> {
+    start_with(p, fullscreen)
+}
+fn start_with(p: Pet, detect: impl Fn() -> bool + Send + 'static) -> Result<Running> {
     let (stop, rx) = channel();
     let (send, ready) = channel();
     let thread = std::thread::spawn(move || {
         let result = (|| -> Result<()> {
-            let clip = p.clip(p.size, false)?;
-            let frames: Vec<Vec<u8>> = clip
-                .frames
-                .iter()
-                .map(|im| {
-                    im.pixels()
+            let frames: Vec<Vec<u8>> = (0..76)
+                .map(|id| -> Result<_> {
+                    let im = crate::chase::frame(&p, id, p.size, false)?;
+                    Ok(im
+                        .pixels()
                         .flat_map(|pix| {
                             let [r, g, b, a] = pix.0;
                             let mul = |v: u8| (v as u16 * a as u16 / 255) as u8;
                             [mul(b), mul(g), mul(r), a]
                         })
-                        .collect()
+                        .collect())
                 })
-                .collect();
+                .collect::<Result<_>>()?;
             unsafe {
                 use std::{
                     mem::{size_of, zeroed},
                     ptr::{null, null_mut},
                 };
                 let n = p.size as i32;
+                let pad = if p.look.effect == 0 {
+                    0
+                } else {
+                    (n + 88).min(180)
+                };
+                let side = n + pad * 2;
+                let mut trail = crate::studio::Trail::default();
+                let sprite = p.look.sprite()?;
+                let mut paused = false;
+                let mut checked = None::<std::time::Instant>;
+                let mut action = p.look.left;
                 let class: Vec<_> = "CuteCursorPetOverlay\0".encode_utf16().collect();
                 let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null());
                 let wc = WNDCLASSW {
@@ -121,8 +191,8 @@ pub fn start(p: Pet) -> Result<Running> {
                 let dc = CreateCompatibleDC(null_mut());
                 let mut info: BITMAPINFO = zeroed();
                 info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-                info.bmiHeader.biWidth = n;
-                info.bmiHeader.biHeight = -n;
+                info.bmiHeader.biWidth = side;
+                info.bmiHeader.biHeight = -side;
                 info.bmiHeader.biPlanes = 1;
                 info.bmiHeader.biBitCount = 32;
                 let mut bits = null_mut();
@@ -142,7 +212,7 @@ pub fn start(p: Pet) -> Result<Running> {
                     SourceConstantAlpha: 255,
                     AlphaFormat: 1,
                 };
-                let size = SIZE { cx: n, cy: n };
+                let size = SIZE { cx: side, cy: side };
                 let origin = POINT { x: 0, y: 0 };
                 let mut chase = crate::chase::Chase::default();
                 let mut last = std::time::Instant::now();
@@ -153,12 +223,46 @@ pub fn start(p: Pet) -> Result<Running> {
                 let mut msg: MSG = zeroed();
                 let mut cursor: CURSORINFO = zeroed();
                 cursor.cbSize = size_of::<CURSORINFO>() as u32;
-                let paint = |pt: POINT, index: usize| {
-                    std::ptr::copy_nonoverlapping(
-                        frames[index].as_ptr(),
+                let paint = |mut pt: POINT, index: usize, trail: &crate::studio::Trail| {
+                    pt.x -= pad;
+                    pt.y -= pad;
+                    let pixels = std::slice::from_raw_parts_mut(
                         bits.cast::<u8>(),
-                        frames[index].len(),
+                        (side * side * 4) as usize,
                     );
+                    if pad == 0 {
+                        pixels.copy_from_slice(&frames[index]);
+                    } else {
+                        pixels.fill(0);
+                        for (x, y, opacity) in trail.samples(&p.look) {
+                            let sx = x.round() as i32 - pt.x - sprite.width() as i32 / 2;
+                            let sy = y.round() as i32 - pt.y - sprite.height() as i32 / 2;
+                            for (i, j, pixel) in sprite.enumerate_pixels() {
+                                let (u, v) = (sx + i as i32, sy + j as i32);
+                                if !(0..side).contains(&u) || !(0..side).contains(&v) {
+                                    continue;
+                                }
+                                let [r, g, b, a] = pixel.0;
+                                let a = (a as u16 * opacity as u16 / 255) as u8;
+                                if a == 0 {
+                                    continue;
+                                }
+                                let k = ((v * side + u) * 4) as usize;
+                                let mul = |c: u8| (c as u16 * a as u16 / 255) as u8;
+                                pixels[k..k + 4].copy_from_slice(&[mul(b), mul(g), mul(r), a]);
+                            }
+                        }
+                        for row in 0..n {
+                            let from = (row * n * 4) as usize;
+                            let to = (((row + pad) * side + pad) * 4) as usize;
+                            for i in (0..n as usize * 4).step_by(4) {
+                                if frames[index][from + i + 3] != 0 {
+                                    pixels[to + i..to + i + 4]
+                                        .copy_from_slice(&frames[index][from + i..from + i + 4]);
+                                }
+                            }
+                        }
+                    }
                     UpdateLayeredWindow(
                         hwnd,
                         null_mut(),
@@ -171,7 +275,7 @@ pub fn start(p: Pet) -> Result<Running> {
                         ULW_ALPHA,
                     ) != 0
                 };
-                let mut ok = paint(POINT { x: -4096, y: -4096 }, 0);
+                let mut ok = paint(POINT { x: -4096, y: -4096 }, 0, &trail);
                 let mut dot = None;
                 if ok && p.animal.is_some() {
                     match crate::target::LiveScheme::set(&p) {
@@ -190,6 +294,38 @@ pub fn start(p: Pet) -> Result<Running> {
                         while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                             DispatchMessageW(&msg);
                         }
+                        if p.look.game && checked.is_none_or(|t| t.elapsed().as_millis() >= 350) {
+                            checked = Some(std::time::Instant::now());
+                            let full = detect();
+                            if full && !paused {
+                                ShowWindow(hwnd, SW_HIDE);
+                                visible = false;
+                                prev = None;
+                                drawn = None;
+                                chase = Default::default();
+                                trail = Default::default();
+                                press = Default::default();
+                                if crate::system::game_cursors().is_err() {
+                                    let _ = crate::system::reload(0);
+                                }
+                                paused = true;
+                            } else if !full && paused {
+                                drop(dot.take());
+                                if let Ok(new) = crate::target::LiveScheme::set(&p) {
+                                    dot = Some(new);
+                                    paused = false;
+                                }
+                            }
+                        }
+                        if paused {
+                            if !matches!(
+                                rx.recv_timeout(std::time::Duration::from_millis(180)),
+                                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                            ) {
+                                break;
+                            }
+                            continue;
+                        }
                         cursor.cbSize = size_of::<CURSORINFO>() as u32;
                         let info_ok = GetCursorInfo(&mut cursor) != 0;
                         let active = GetCursorPos(&mut cursor.ptScreenPos) != 0
@@ -197,23 +333,20 @@ pub fn start(p: Pet) -> Result<Running> {
 
                         let POINT { x, y } = cursor.ptScreenPos;
                         let moved = prev != Some((x, y));
-                        let down = active
-                            && (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
-                                1,
-                            ) < 0
-                                || windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
-                                    2,
-                                ) < 0);
-                        let stage = press.tick(down);
+                        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+                        let left = active && GetAsyncKeyState(1) < 0;
+                        let right = active && GetAsyncKeyState(2) < 0;
+                        if left || right {
+                            action = if left { p.look.left } else { p.look.right };
+                        }
+                        let stage = press.tick(left || right);
                         if active {
                             let dt = last.elapsed().as_secs_f32().min(0.06);
                             last = std::time::Instant::now();
                             let target = (x as f32, y as f32);
-                            let (cx, cy, index) = if let Some(s) = stage {
-                                chase.strike(target, &p, s)
-                            } else {
-                                chase.step(target, dt, &p)
-                            };
+                            let (cx, cy, index) = chase.animate(target, dt, &p, stage, action);
+                            let had_trail = trail.samples(&p.look).next().is_some();
+                            trail.tick(&p, target.0, target.1, dt);
 
                             let mut pt = POINT {
                                 x: cx.round() as i32 - n / 2,
@@ -242,8 +375,8 @@ pub fn start(p: Pet) -> Result<Running> {
                             }
                             let key = (pt.x, pt.y, index);
                             visible = IsWindowVisible(hwnd) != 0;
-                            if drawn != Some(key) || !visible {
-                                let painted = paint(pt, index);
+                            if drawn != Some(key) || !visible || had_trail || (pad > 0 && moved) {
+                                let painted = paint(pt, index, &trail);
                                 if painted {
                                     if !visible {
                                         SetWindowPos(
@@ -274,20 +407,22 @@ pub fn start(p: Pet) -> Result<Running> {
                             visible = false;
 
                             chase = Default::default();
+                            trail = Default::default();
                             prev = None;
                         }
                         if !matches!(
-                            rx.recv_timeout(std::time::Duration::from_millis(
-                                if active
-                                    && (stage.is_some()
-                                        || moved
-                                        || drawn.is_some_and(|(_, _, i)| i < 48))
-                                {
-                                    12
-                                } else {
-                                    16
-                                }
-                            )),
+                            rx.recv_timeout(std::time::Duration::from_millis(if !active {
+                                90
+                            } else if p.look.eco {
+                                33
+                            } else if stage.is_some()
+                                || moved
+                                || drawn.is_some_and(|(_, _, i)| i < 48)
+                            {
+                                12
+                            } else {
+                                28
+                            })),
                             Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                         ) {
                             break;
@@ -408,6 +543,8 @@ fn live_dot() -> Result<()> {
             target,
             ..Pet::preset(34)
         };
+        // Visibility is tested even if a full-screen window is currently active.
+        pet.look.game = false;
         if target == 1 {
             pet.targets[1].size = 36;
         }
@@ -475,4 +612,54 @@ fn live_dot() -> Result<()> {
         assert_eq!(live, if target == 1 { (24, 24) } else { (16, 16) });
     }
     Ok(())
+}
+#[test]
+#[ignore = "Live Windows overlay with simulated full-screen transitions"]
+fn pause_resume() -> Result<()> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let flag = Arc::new(AtomicBool::new(false));
+    let watch = flag.clone();
+    std::fs::create_dir_all(crate::system::root())?;
+    let mut pet = Pet::preset(2);
+    pet.look.effect = 3;
+    pet.look.accessory = 1;
+    pet.look.gait = 2;
+    let run = start_with(pet, move || watch.load(Ordering::Relaxed))?;
+    for full in [false, true, false] {
+        flag.store(full, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(850));
+        ensure!((unsafe { IsWindowVisible(run.hwnd as HWND) } != 0) != full);
+    }
+    drop(run);
+    Ok(())
+}
+#[test]
+fn detect_window() {
+    unsafe {
+        use std::ptr::null_mut;
+        let class: Vec<_> = "STATIC\0".encode_utf16().collect();
+        let w = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            std::ptr::null(),
+            WS_POPUP,
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        );
+        assert!(!w.is_null());
+        let full = covers_monitor(w);
+        MoveWindow(w, 10, 20, 320, 200, 0);
+        let small = covers_monitor(w);
+        DestroyWindow(w);
+        assert!(full && !small);
+    }
 }

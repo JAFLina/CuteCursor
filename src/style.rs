@@ -8,7 +8,7 @@ pub fn theme(ctx: &Context, dark: bool, accent: Color32) {
     v.panel_fill = if dark {
         Color32::from_rgb(35, 32, 48)
     } else {
-        Color32::from_rgb(255, 249, 245)
+        Color32::from_rgb(255, 246, 249)
     };
     v.window_fill = if dark {
         Color32::from_rgb(50, 45, 65)
@@ -63,8 +63,8 @@ pub fn theme(ctx: &Context, dark: bool, accent: Color32) {
 }
 pub fn card(u: &Ui) -> Frame {
     Frame::new()
-        .fill(u.visuals().window_fill.gamma_multiply(0.82))
-        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(78)))
+        .fill(u.visuals().window_fill.gamma_multiply(0.72))
+        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(122)))
         .corner_radius(20)
         .inner_margin(16)
         .shadow(Shadow {

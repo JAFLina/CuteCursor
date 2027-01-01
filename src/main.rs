@@ -6,6 +6,7 @@ mod codec;
 mod editor;
 mod library;
 mod motion;
+mod studio;
 mod style;
 mod system;
 mod target;

@@ -855,7 +855,7 @@ impl App {
                     .show(u, |u| -> Result<()> {
                         u.vertical_centered(|u| {
                             u.image((self.happy.id(), Vec2::splat(145.)));
-                            u.heading("CuteCursor  1.3.0");
+                            u.heading("CuteCursor  2.0.0");
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
                             u.label(format!("34 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
@@ -946,7 +946,7 @@ impl eframe::App for App {
             .resizable(false)
             .frame(
                 Frame::new()
-                    .fill(c.style().visuals.window_fill)
+                    .fill(c.style().visuals.window_fill.gamma_multiply(0.91))
                     .inner_margin(14),
             )
             .show(c, |u| {
@@ -1011,6 +1011,19 @@ impl eframe::App for App {
                     .inner_margin(24),
             )
             .show(c, |u| {
+                let rect = u.max_rect();
+                let wash = if self.cfg.dark { 18 } else { 32 };
+                for (x, y, r, col) in [
+                    (0.1, 0.2, 215., a),
+                    (0.92, 0.74, 245., Color32::from_rgb(157, 214, 220)),
+                    (0.65, 0.05, 172., Color32::from_rgb(208, 177, 245)),
+                ] {
+                    u.painter().circle_filled(
+                        rect.min + vec2(rect.width() * x, rect.height() * y),
+                        r,
+                        col.gamma_multiply(wash as f32 / 255.),
+                    );
+                }
                 u.horizontal(|u| {
                     u.heading(&l[if self.page == 7 { 90 } else { self.page }]);
                     if self.rx.is_some() {
@@ -1078,14 +1091,27 @@ impl eframe::App for App {
         #[cfg(feature = "screens")]
         if let Some(dir) = std::env::var_os("CUTECURSOR_SCREEN_TEST") {
             let dir = std::path::PathBuf::from(dir);
-            let step = self.smoke / 9;
-            if self.smoke.is_multiple_of(9) {
+            let step = self.smoke / 24;
+            if self.smoke.is_multiple_of(24) {
                 self.page = step.min(7);
                 if step == 3 {
                     self.editor.load(self.db[4].clip(2, 48).unwrap()).unwrap()
                 }
-                if step == 9 || step == 10 {
+                if (9..=13).contains(&step) {
                     self.preview = false;
+                    self.play.section = match step {
+                        9 => 2,
+                        11 => 1,
+                        12 => 3,
+                        _ => 0,
+                    };
+                    self.play.details = if step == 10 { 1 } else { 0 };
+                    self.cfg.pet.look.name = "Моти".into();
+                    self.cfg.pet.look.gait = if step == 11 { 2 } else { 0 };
+                    self.cfg.pet.look.accessory = 1;
+                    self.cfg.pet.look.scarf = true;
+                    self.cfg.pet.look.effect = 2;
+                    self.cfg.pet.look.pattern = 3;
                     self.cfg.pet.target = if step == 9 { 1 } else { 3 };
                     self.cfg.pet.size = if step == 9 { 64 } else { 112 };
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
@@ -1095,7 +1121,7 @@ impl eframe::App for App {
                     self.role = 2
                 }
             }
-            if self.smoke % 9 == 4 {
+            if self.smoke % 24 == 20 {
                 c.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()))
             }
             c.input(|i| {
@@ -1117,7 +1143,7 @@ impl eframe::App for App {
             });
             self.smoke += 1;
             c.request_repaint();
-            if self.smoke > 99 {
+            if self.smoke > 336 {
                 c.send_viewport_cmd(ViewportCommand::Close)
             }
         }
@@ -1131,7 +1157,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 124);
+            assert_eq!(l.len(), 174);
             assert!(!l.iter().any(String::is_empty))
         }
     }

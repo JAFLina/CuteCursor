@@ -127,15 +127,7 @@ pub fn role(p: &Pet, r: usize, permanent: bool) -> Result<Clip> {
         });
     }
     let badge = if permanent {
-        let animal = p.animal.unwrap_or(34);
-        let base = if animal == 34 { 8 } else { animal };
-        let [r, g, b] = crate::chase::fur(base);
-        let [rr, gg, bb] = p.fur;
-        art::face(base, false).replacen(
-            &format!("#{r:02x}{g:02x}{b:02x}"),
-            &format!("#{rr:02x}{gg:02x}{bb:02x}"),
-            1,
-        )
+        crate::chase::portrait(p)
     } else {
         svg(id, target.color, 50., 50., 40.)
     };

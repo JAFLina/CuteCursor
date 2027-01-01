@@ -12,9 +12,25 @@ pub(super) struct Play {
     runner: chase::Chase,
     thumbs: Vec<TextureHandle>,
     tab: usize,
+    pub(super) section: usize,
+    pub(super) details: usize,
+    last_change: f64,
+    action: usize,
+    demo: Option<(f64, usize)>,
+    trail: crate::studio::Trail,
+    sprite: Option<(usize, [u8; 3], u32, TextureHandle)>,
     press: motion::Press,
     markers: Vec<TextureHandle>,
     marker_colors: [[u8; 3]; 8],
+}
+fn options(u: &mut Ui, v: &mut usize, labels: &[String]) {
+    u.horizontal_wrapped(|u| {
+        u.spacing_mut().item_spacing.x = 4.;
+        u.spacing_mut().button_padding = vec2(8., 6.);
+        for (i, label) in labels.iter().enumerate() {
+            u.selectable_value(v, i, label);
+        }
+    });
 }
 fn inside(rect: Rect, point: Pos2, side: f32) -> Pos2 {
     let padding = (side * 0.5 + 8.).min(rect.width().min(rect.height()) * 0.5);
@@ -117,12 +133,15 @@ fn palette(u: &mut Ui, label: &str, rgb: &mut [u8; 3]) {
 impl App {
     fn enable_pet(&mut self) -> Result<()> {
         let p = self.cfg.pet.clone();
+        let persist = self.play.active.as_ref().is_none_or(|a| !p.same_scheme(a));
         self.stop_pet();
-        system::apply(
-            chase::name(p.animal.unwrap_or(34)),
-            &crate::target::scheme(&p, true)?,
-        )?;
-        self.sys = system::status();
+        if persist {
+            system::apply(
+                chase::name(p.animal.unwrap_or(34)),
+                &crate::target::scheme(&p, true)?,
+            )?;
+            self.sys = system::status();
+        }
         self.play.run = Some(motion::start(p.clone())?);
         self.play.active = Some(p);
         self.cfg.live = true;
@@ -168,19 +187,19 @@ impl App {
             return Ok(());
         }
         let p = &mut self.cfg.pet;
-
+        let before = p.clone();
         let title = chase::name(p.animal.unwrap_or(34)).to_owned();
         card(u)
             .show(u, |u| -> Result<()> {
                 u.set_width(u.available_width());
                 u.columns(2, |cols| -> Result<()> {
                     let u = &mut cols[1];
-                    u.horizontal_wrapped(|u| {
-                        u.heading(&title);
-                    });
+                    options(u, &mut self.play.section, &l[124..128]);
+                    u.separator();
+                    let section = self.play.section;
                     u.spacing_mut().item_spacing.y = 6.;
                     {
-                        u.horizontal_wrapped(|u| -> Result<()> {
+                        u.scope(|u| -> Result<()> {
                             u.spacing_mut().item_spacing.x = 4.;
                             for idx in 0..8 {
                                 let col = p.targets[idx].color;
@@ -197,44 +216,142 @@ impl App {
                                     }
                                     self.play.marker_colors[idx] = col;
                                 }
-                                if u.add(
-                                    Button::image((self.play.markers[idx].id(), Vec2::splat(22.)))
-                                        .min_size(vec2(34., 32.))
-                                        .selected(p.target == idx),
-                                )
-                                .on_hover_text(&l[110 + idx])
-                                .clicked()
-                                {
-                                    p.target = idx;
-                                    enable = true;
-                                }
+                            }
+                            if section == 3 {
+                                u.horizontal_wrapped(|u| {
+                                    for idx in 0..8 {
+                                        if u.add(
+                                            Button::image((
+                                                self.play.markers[idx].id(),
+                                                Vec2::splat(22.),
+                                            ))
+                                            .min_size(vec2(34., 32.))
+                                            .selected(p.target == idx),
+                                        )
+                                        .on_hover_text(&l[110 + idx])
+                                        .clicked()
+                                        {
+                                            p.target = idx;
+                                        }
+                                    }
+                                });
                             }
                             Ok(())
                         })
                         .inner?;
-                        let t = &mut p.targets[p.target];
-                        palette(u, &l[110 + p.target], &mut t.color);
-                        if self.play.marker_colors[p.target] != t.color {
-                            let svg =
-                                art::svg(&crate::target::svg(p.target, t.color, 50., 50., 41.));
-                            self.play.markers[p.target] =
-                                texture(&c, &art::render(svg.as_bytes(), 64)?);
-                            self.play.marker_colors[p.target] = t.color;
+                        if section == 3 {
+                            let t = &mut p.targets[p.target];
+                            palette(u, &l[110 + p.target], &mut t.color);
+                            if self.play.marker_colors[p.target] != t.color {
+                                let svg =
+                                    art::svg(&crate::target::svg(p.target, t.color, 50., 50., 41.));
+                                self.play.markers[p.target] =
+                                    texture(&c, &art::render(svg.as_bytes(), 64)?);
+                                self.play.marker_colors[p.target] = t.color;
+                            }
+                            u.add(Slider::new(&mut t.size, 8..=40).suffix(" px").text(&l[120]));
                         }
-                        u.add(Slider::new(&mut t.size, 8..=40).suffix(" px").text(&l[120]));
                     }
-                    palette(u, &l[94], &mut p.fur);
-                    u.add(
-                        Slider::new(&mut p.size, 32..=112)
-                            .text(&l[24])
-                            .suffix(" px"),
-                    );
-                    u.add(Slider::new(&mut p.speed, 25..=250).text(&l[96]).suffix("%"));
-                    u.add(
-                        Slider::new(&mut p.offset, 0..=48)
-                            .text(&l[97])
-                            .suffix(" px"),
-                    );
+                    let look = &mut p.look;
+                    match section {
+                        0 => {
+                            options(u, &mut self.play.details, &l[170..173]);
+                            match self.play.details {
+                                0 => {
+                                    palette(u, &l[94], &mut p.fur);
+                                    palette(u, &l[141], &mut look.accent);
+                                    let mut custom = look.eyes.is_some();
+                                    if toggle(u, &mut custom, &l[169]) {
+                                        look.eyes = custom.then_some([70, 44, 55]);
+                                    }
+                                    if let Some(color) = &mut look.eyes {
+                                        palette(u, &l[142], color);
+                                    }
+                                }
+                                1 => {
+                                    u.strong(&l[129]);
+                                    options(u, &mut look.accessory, &l[130..135]);
+                                    u.strong(&l[135]);
+                                    options(u, &mut look.pattern, &l[136..140]);
+                                    toggle(u, &mut look.scarf, &l[140]);
+                                    palette(u, &l[141], &mut look.accent);
+                                }
+                                _ => {
+                                    u.horizontal(|u| {
+                                        u.label(&l[128]);
+                                        u.add(
+                                            TextEdit::singleline(&mut look.name)
+                                                .hint_text(&title)
+                                                .char_limit(24)
+                                                .desired_width(165.),
+                                        );
+                                    });
+                                    palette(u, &l[143], &mut look.line);
+                                    u.add(Slider::new(&mut look.width, 0..=5).text(&l[144]));
+                                }
+                            }
+                            u.add(
+                                Slider::new(&mut p.size, 32..=112)
+                                    .text(&l[24])
+                                    .suffix(" px"),
+                            );
+                        }
+                        1 => {
+                            options(u, &mut look.gait, &l[145..149]);
+                            u.add(Slider::new(&mut p.speed, 25..=250).text(&l[96]).suffix("%"));
+                            u.add(
+                                Slider::new(&mut p.offset, 0..=48)
+                                    .text(&l[97])
+                                    .suffix(" px"),
+                            );
+                            u.add(
+                                Slider::new(&mut look.sleep, 1..=15)
+                                    .text(&l[155])
+                                    .suffix(format!(" {}", l[173])),
+                            );
+                            for (label, value) in
+                                [(&l[149], &mut look.left), (&l[150], &mut look.right)]
+                            {
+                                let old = *value;
+                                let test = u
+                                    .horizontal(|u| {
+                                        u.strong(label);
+                                        u.small_button(&l[168]).clicked()
+                                    })
+                                    .inner;
+                                options(u, value, &l[151..155]);
+                                if test || *value != old {
+                                    self.play.demo = Some((now, *value));
+                                }
+                            }
+                        }
+                        2 => {
+                            options(u, &mut look.effect, &l[158..165]);
+                            palette(u, &l[165], &mut look.tint);
+                            u.add(
+                                Slider::new(&mut look.radius, 6..=28)
+                                    .text(&l[24])
+                                    .suffix(" px"),
+                            );
+                            u.add(Slider::new(&mut look.count, 2..=18).text(&l[166]));
+                            u.add(
+                                Slider::new(&mut look.opacity, 0..=100)
+                                    .text(&l[47])
+                                    .suffix("%"),
+                            );
+                        }
+                        _ => {
+                            u.small(&l[98]);
+                        }
+                    }
+                    u.separator();
+                    u.horizontal_wrapped(|u| {
+                        toggle(u, &mut look.game, &l[156]);
+                        toggle(u, &mut look.eco, &l[157]);
+                    });
+                    if look.game {
+                        u.small(&l[167]);
+                    }
                     u.horizontal_wrapped(|u| -> Result<()> {
                         if u.small_button(&l[69]).clicked() {
                             *p = Pet::preset(p.animal.unwrap_or(34));
@@ -251,10 +368,19 @@ impl App {
                     })
                     .inner?;
                     let u = &mut cols[0];
+                    if before != *p {
+                        self.play.last_change = now;
+                    }
                     let mut key = p.clone();
                     key.speed = 100;
                     key.size = 64;
                     key.offset = 0;
+                    key.look.name.clear();
+                    key.look.effect = 0;
+                    key.look.tint = [0; 3];
+                    key.look.opacity = 0;
+                    key.look.count = 2;
+                    key.look.radius = 6;
                     if self.play.cached.as_ref() != Some(&key) {
                         if self
                             .play
@@ -271,9 +397,26 @@ impl App {
                         vec2(u.available_width(), 420.),
                         Sense::click_and_drag(),
                     );
-                    let bg = Color32::from_rgba_unmultiplied(171, 225, 222, 166);
+                    let bg = if u.visuals().dark_mode {
+                        Color32::from_rgb(54, 73, 86)
+                    } else {
+                        Color32::from_rgba_unmultiplied(183, 231, 227, 180)
+                    };
                     u.painter().rect_filled(rect, 18., bg);
                     let painter = u.painter_at(rect);
+                    let arena = Rect::from_min_max(rect.min + vec2(0., 42.), rect.max);
+                    let display = if p.look.name.trim().is_empty() {
+                        &title
+                    } else {
+                        &p.look.name
+                    };
+                    painter.text(
+                        rect.center_top() + vec2(0., 24.),
+                        Align2::CENTER_CENTER,
+                        display,
+                        FontId::proportional(20.),
+                        u.visuals().text_color(),
+                    );
                     for (x, y, s) in [
                         (0.12, 0.22, 24.),
                         (0.82, 0.76, 31.),
@@ -288,8 +431,18 @@ impl App {
                             Color32::WHITE,
                         );
                     }
-                    if !system::moving() && !c.input(|i| i.viewport().minimized.unwrap_or(false)) {
-                        c.request_repaint_after(Duration::from_millis(32));
+                    if (section != 0
+                        || res.hovered()
+                        || self.play.demo.is_some()
+                        || now - self.play.last_change < 0.7)
+                        && !system::moving()
+                        && !c.input(|i| i.viewport().minimized.unwrap_or(false))
+                    {
+                        c.request_repaint_after(Duration::from_millis(if p.look.eco {
+                            50
+                        } else {
+                            25
+                        }));
                     }
                     let pressed = res.hovered()
                         && c.input(|i| {
@@ -297,32 +450,98 @@ impl App {
                                 || i.pointer.secondary_down()
                                 || i.pointer.any_pressed()
                         });
-                    let stage = self.play.press.tick(pressed);
+                    if pressed {
+                        self.play.action = if c.input(|i| i.pointer.secondary_down()) {
+                            p.look.right
+                        } else {
+                            p.look.left
+                        };
+                        self.play.demo = None;
+                    }
+                    let mut stage = self.play.press.tick(pressed);
+                    if let Some((start, action)) = self.play.demo {
+                        let age = now - start;
+                        if age < 0.52 {
+                            stage = Some(if age < 0.09 {
+                                0
+                            } else if age < 0.4 {
+                                1
+                            } else {
+                                2
+                            });
+                            self.play.action = action;
+                        } else {
+                            self.play.demo = None;
+                        }
+                    }
                     {
-                        let t = (if c.input(|i| i.pointer.primary_down()) {
+                        let t = (if section == 2
+                            || now - self.play.last_change < 1.6
+                            || c.input(|i| i.pointer.primary_down())
+                        {
                             now as f32 % 4.
                         } else {
-                            (now as f32 % 8.).min(4.)
+                            (now as f32 % (5. + p.look.sleep as f32)).min(4.)
                         }) * std::f32::consts::FRAC_PI_2;
-                        let target = res.hover_pos().unwrap_or(
-                            rect.center() + vec2(t.sin() * rect.width() * 0.29, t.cos() * 42.),
-                        );
-                        let target = inside(rect, target, p.targets[p.target].size as f32 * 1.55);
+                        let target = res.hover_pos().unwrap_or(if section == 0 {
+                            arena.center() + vec2(0., p.size as f32 * 0.91)
+                        } else {
+                            arena.center()
+                                + vec2(
+                                    t.sin() * arena.width() * 0.32,
+                                    t.cos() * arena.height() * 0.26,
+                                )
+                        });
+                        let target = inside(arena, target, p.targets[p.target].size as f32 * 1.55);
                         let mut scaled = p.clone();
                         scaled.size = (p.size as f32 * 1.55)
                             .min(rect.width().min(rect.height()) - 24.)
                             as u32;
-                        let (x, y, id) = if let Some(s) = stage {
-                            self.play.runner.strike((target.x, target.y), &scaled, s)
-                        } else {
-                            self.play.runner.step(
-                                (target.x, target.y),
-                                c.input(|i| i.stable_dt.min(0.06)),
-                                &scaled,
-                            )
-                        };
+                        let dt = c.input(|i| i.stable_dt.min(0.1));
+                        let (mut x, mut y, mut id) = self.play.runner.animate(
+                            (target.x, target.y),
+                            dt,
+                            &scaled,
+                            stage,
+                            self.play.action,
+                        );
+                        if section == 0 && !res.hovered() && stage.is_none() {
+                            id = 48;
+                            x = arena.center().x;
+                            y = arena.center().y - p.size as f32 * 0.22;
+                        }
+                        if section == 0 && !res.hovered() {
+                            self.play.trail = Default::default();
+                        }
+                        self.play.trail.tick(p, target.x, target.y, dt);
+                        let style = &p.look;
+                        if style.effect != 0 {
+                            if self.play.sprite.as_ref().is_none_or(|(e, t, r, _)| {
+                                (*e, *t, *r) != (style.effect, style.tint, style.radius)
+                            }) {
+                                self.play.sprite = Some((
+                                    style.effect,
+                                    style.tint,
+                                    style.radius,
+                                    texture(&c, &style.sprite()?),
+                                ));
+                            }
+                            let tex = self.play.sprite.as_ref().unwrap().3.id();
+                            for (x, y, opacity) in self.play.trail.samples(style) {
+                                let d = style.radius as f32 * 1.55;
+                                painter.image(
+                                    tex,
+                                    Rect::from_center_size(
+                                        inside(arena, pos2(x, y), d),
+                                        Vec2::splat(d),
+                                    ),
+                                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                    Color32::from_white_alpha(opacity),
+                                );
+                            }
+                        }
                         let sz = scaled.size as f32;
-                        let center = inside(rect, pos2(x, y), sz);
+                        let center = inside(arena, pos2(x, y), sz);
                         if self.play.frames.len() <= id {
                             self.play.frames.resize(id + 1, self.happy.clone())
                         }
@@ -353,7 +572,7 @@ impl App {
                     }
                     Ok(())
                 })?;
-                u.small(&l[107]);
+                u.small(&l[98]);
                 u.small(&l[99]);
                 Ok(())
             })
@@ -489,6 +708,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|active| active != &self.cfg.pet)
                 && !c.input(|i| i.pointer.any_down())
+                && !c.wants_keyboard_input()
         {
             self.enable_pet()?;
         }
@@ -515,6 +735,10 @@ mod tests {
     fn keeps_animal_settings() {
         let mut cfg = Config::default();
         cfg.select_animal(2);
+        cfg.pet.look.name = "Моти".into();
+        cfg.pet.look.gait = 2;
+        cfg.pet.look.effect = 3;
+        cfg.pet.look.accessory = 1;
         cfg.pet.target = 1;
         cfg.pet.fur = [1, 2, 3];
         cfg.select_animal(34);
@@ -523,6 +747,10 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
         restored.select_animal(2);
         assert_eq!(restored.pet.target, 1);
+        assert_eq!(restored.pet.look.name, "Моти");
+        assert_eq!(restored.pet.look.gait, 2);
+        assert_eq!(restored.pet.look.effect, 3);
+        assert_eq!(restored.pet.look.accessory, 1);
         assert_eq!(restored.pet.fur, [1, 2, 3]);
     }
 }
