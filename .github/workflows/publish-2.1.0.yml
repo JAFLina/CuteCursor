@@ -1,0 +1,57 @@
+name: Publish CuteCursor 2.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.1.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/343e432a1ad99dde91adb2b056dccf343557cca9' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/328de660404f96c53af41e2b8d5cef0e4cffd04a' > CuteCursor-Portable-x64.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          5d880293fbd5c957674ead13b9fb18e1f151d6977a3198701be937537426bfb8  CuteCursor-Portable-x64.zip
+          54e04d2b52f5537562b84fa7a43f97e639270f224b8753d4edd0a4aa7340d17f  CuteCursor-Setup-x64.exe
+          61a5d03be02fe58b20ea55cb8c1dc6a531bf6f5717596b2e32464f0cb50fb4e1  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 🐾 Галерея и анимация
+
+          - В галерее 46 тем и 17 ролей Windows. Добавлены 12 рисунков, включая четыре лапки, кицунэ, кролика, аксолотля и котят.
+          - В окне просмотра настройте цвет и толщину контура. Сравните результат при масштабе 1:1 на двух фонах и сохраните копию в избранное.
+          - Для 35 питомцев доступны эмоции, звук щелчка, след из лепестков и пауза в выбранных оконных играх.
+          - Редактор открывает GIF и WebM, меняет скорость и порядок кадров, позволяет поставить воспроизведение на паузу, повернуть и отразить изображение, сохранить отдельный кадр в PNG или CUR и анимацию в ANI.
+
+          **Импорт** · GIF работает сразу. Для WebM нужен ffmpeg.exe с libvpx в папке приложения или PATH. Загружаются первые 64 кадра, до 20 МБ.
+
+          **Обновление с 2.0.3** · Сохраните работу в редакторе и нажмите «Обновить». Приложение перезапустится автоматически. [Результаты проверки памяти](https://github.com/JAFLina/CuteCursor/blob/v2.1.0/TESTING.md).
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.0/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.1.0/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.1.0/docs/gallery210.png)
+          NOTES
+          gh release create v2.1.0 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe SHA256.txt --target e598b5027af110f12cdb6e1e5a14103b5744536c --latest --title 'CuteCursor 2.1.0 · Галерея и анимация 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.1.0
+          mkdir check
+          gh release download v2.1.0 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
