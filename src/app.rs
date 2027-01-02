@@ -152,6 +152,7 @@ pub struct App {
     pick: usize,
     role: usize,
     preview: bool,
+    preview_only: bool,
     cache: Option<(usize, usize, codec::Clip, usize, TextureHandle)>,
     editor: Editor,
     set: String,
@@ -312,6 +313,7 @@ impl App {
             pick: 0,
             role: 0,
             preview: false,
+            preview_only: false,
             cache: None,
             editor: Default::default(),
             set: String::new(),
@@ -434,7 +436,9 @@ impl App {
         let [r, g, b] = self.cfg.color;
         Color32::from_rgb(r, g, b)
     }
-    fn open(&mut self, i: usize) {
+    fn open(&mut self, i: usize, preview_only: bool) {
+        self.preview_only = preview_only;
+        self.press_start = None;
         self.pick = i;
         self.cache = None;
         self.preview = true;
@@ -767,7 +771,7 @@ impl App {
                             );
                         }
                         if res.clicked() {
-                            self.open(i)
+                            self.open(i, true)
                         }
                         u.horizontal(|u| {
                             let yes = self.cfg.fav.contains(&name);
@@ -791,7 +795,7 @@ impl App {
                         ));
                         u.horizontal_wrapped(|u| {
                             if u.button(&l[218]).clicked() {
-                                self.open(i)
+                                self.open(i, false)
                             }
                             if button(u, &l[22], a) {
                                 self.apply(&c, i, None)
@@ -806,234 +810,287 @@ impl App {
     fn modal(&mut self, c: &Context, l: &[String]) -> Result<()> {
         let i = self.pick;
         let a = self.accent();
-        let res = Modal::new(Id::new("preview")).show(c, |u| -> Result<()> {
-            if self.rx.is_some() {
-                u.disable();
-                u.spinner();
-            }
-            u.set_width(510.);
-            ScrollArea::vertical()
-                .max_height(c.screen_rect().height() - 60.)
-                .show(u, |u| -> Result<()> {
-                    u.set_width(488.);
-                    u.heading(&self.db[i].name);
-                    if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
-                        && u.button(format!("{}  {}", icon::PAW_PRINT, l[227]))
+        let quick = self.preview_only;
+        let id = Id::new(("cursor_dialog", quick));
+        let screen = c.screen_rect().size();
+        let width = (screen.x - 68.).clamp(240., if quick { 580. } else { 760. });
+        let height = (screen.y - 60.).max(150.);
+        let res = Modal::new(id)
+            .area(Modal::default_area(id).default_size(vec2(width, height)))
+            .frame(
+                Frame::popup(&c.style())
+                    .fill(c.style().visuals.window_fill().to_opaque())
+                    .inner_margin(16)
+                    .corner_radius(18.),
+            )
+            .show(c, |u| -> Result<()> {
+                u.set_width(width);
+                u.set_max_height(height);
+                u.horizontal(|u| {
+                    u.with_layout(Layout::right_to_left(Align::Center), |u| {
+                        if u.add_sized([32., 32.], Button::new(RichText::new(icon::X).size(20.)))
+                            .on_hover_text(&l[62])
                             .clicked()
-                    {
-                        self.choose_pet(pet, c);
-                        self.preview = false
-                    }
-                    crate::roles(u, l, &mut self.role);
-                    // Preview the Windows Hand role without changing the role being edited.
-                    let hover_link = self.role == 0 && u.link(&l[85]).hovered();
-                    let preview_role = if hover_link { 14 } else { self.role };
-                    let t = &mut self.db[i];
-                    let old = (t.finish, t.border, t.ink);
-                    if t.base < 34 && !t.roles.contains_key(&0) && !t.roles.contains_key(&14) {
-                        u.checkbox(&mut t.finish.animal_only, &l[231]);
-                    }
-                    let mut size = if t.finish.size == 0 {
-                        self.cfg.size
-                    } else {
-                        t.finish.size.clamp(24, 128)
-                    };
-                    u.spacing_mut().item_spacing = vec2(8., 6.);
-                    u.spacing_mut().slider_width = 94.;
-                    u.horizontal_wrapped(|u| {
-                        if u.add(Slider::new(&mut size, 24..=128).suffix(" px"))
-                            .changed()
                         {
-                            t.finish.size = size;
-                        }
-                        u.color_edit_button_srgb(&mut t.ink);
-                        u.add(Slider::new(&mut t.border, 0..=5).text(&l[226]));
-                    });
-                    u.horizontal_wrapped(|u| {
-                        if u.color_edit_button_srgb(&mut t.finish.color).changed()
-                            && t.finish.amount == 0
-                        {
-                            t.finish.amount = 65;
-                        }
-                        u.add(Slider::new(&mut t.finish.amount, 0..=100).text(&l[215]));
-                        u.checkbox(&mut t.finish.mirror, &l[182]);
-                        if u.small_button(&l[69]).clicked() {
-                            t.finish = Default::default();
-                            t.ink = [255; 3];
-                            t.border = 0;
-                            size = self.cfg.size;
-                        }
-                    });
-                    u.horizontal_wrapped(|u| {
-                        u.add(Slider::new(&mut t.finish.saturation, 0..=200).text(&l[216]));
-                        u.add(Slider::new(&mut t.finish.light, -80..=80).text(&l[217]));
-                    });
-                    if old != (t.finish, t.border, t.ink) {
-                        self.cache = None;
-                        self.faces[i] = None;
-                        self.cfg
-                            .finishes
-                            .insert(t.name.clone(), (t.finish, t.border, t.ink));
-                    }
-                    u.small(&l[225]);
-                    let reactive = t.reactive(preview_role);
-                    let now = c.input(|i| i.time);
-                    let area = Rect::from_min_size(u.cursor().min, vec2(u.available_width(), 140.));
-                    let held = reactive
-                        && c.input(|i| {
-                            i.pointer.any_down()
-                                && i.pointer.press_origin().is_some_and(|p| area.contains(p))
-                        });
-                    if held != self.press_start.is_some() {
-                        self.press_start = held.then_some(now);
-                        self.cache = None;
-                    }
-                    let time = now - self.press_start.unwrap_or(0.);
-                    if self.cache.as_ref().is_none_or(|v| {
-                        v.0 != i || v.1 != preview_role || v.2.frames[0].width() != size
-                    }) {
-                        let clip = if reactive {
-                            t.reaction(size, held)?
-                        } else {
-                            t.clip(preview_role, size)?
-                        };
-                        let idx = clip.frame(time);
-                        let tex = texture(c, &clip.frames[idx]);
-                        if clip.frames.len() > 1 {
-                            c.request_repaint();
-                        }
-                        self.cache = Some((i, preview_role, clip, idx, tex))
-                    }
-                    let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
-                    let frame = clip.frame(time);
-                    if frame != *idx {
-                        *idx = frame;
-                        *tex = texture(c, &clip.frames[frame]);
-                    }
-                    if clip.frames.len() > 1 {
-                        c.request_repaint_after(Duration::from_millis(32));
-                    }
-                    u.horizontal(|u| {
-                        for color in [
-                            Color32::from_rgb(255, 249, 251),
-                            Color32::from_rgb(44, 37, 59),
-                        ] {
-                            let (r, _) = u.allocate_exact_size(
-                                vec2(236., 140.),
-                                if reactive {
-                                    Sense::click()
-                                } else {
-                                    Sense::hover()
-                                },
-                            );
-                            u.painter().rect_filled(r, 14., color);
-                            let size = Vec2::splat(size as f32 / c.pixels_per_point());
-                            let p = r.center() - size * 0.5;
-                            let d = c.pixels_per_point();
-                            let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
-                            u.painter().image(
-                                tex.id(),
-                                Rect::from_min_size(p, size),
-                                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                                Color32::WHITE,
-                            );
-                        }
-                    });
-                    if u.button(&l[177]).clicked() {
-                        let mut copy = self.db[i].clone();
-                        copy.name = format!("{} +", copy.name.chars().take(24).collect::<String>());
-                        self.add(c, copy)?;
-                        self.cfg.fav.insert(self.db[self.pick].name.clone());
-                        self.preview = false;
-                        return Ok(());
-                    }
-                    u.horizontal_wrapped(|u| {
-                        if button(u, &l[22], a) {
-                            self.apply(c, i, None)
-                        }
-                        if u.button(&l[23]).clicked() {
-                            self.apply(c, i, Some(self.role))
-                        }
-                        if u.button(&l[62]).clicked() {
-                            self.preview = false
-                        }
-                    });
-                    u.horizontal_wrapped(|u| -> Result<()> {
-                        if u.button(&l[3]).clicked() && self.editor.confirm(l) {
-                            self.editor_back = self.page;
-                            self.editor.load(self.db[i].clip(self.role, size)?)?;
-                            self.page = 3;
-                            self.preview = false
-                        }
-                        if u.button(&l[54]).clicked() {
-                            self.page = 2;
                             self.preview = false;
-                            self.set.clear();
-                            self.title = format!("{} +", self.db[i].name)
                         }
-                        if u.button(&l[26]).clicked()
-                            && let Some(mut p) = rfd::FileDialog::new()
-                                .set_file_name("CuteCursor.cute")
-                                .save_file()
+                        u.with_layout(Layout::left_to_right(Align::Center), |u| {
+                            u.add(Label::new(RichText::new(&self.db[i].name).heading()).truncate())
+                                .on_hover_text(&self.db[i].name);
+                        });
+                    });
+                });
+                u.separator();
+                if self.rx.is_some() {
+                    u.disable();
+                    u.spinner();
+                }
+                ScrollArea::vertical()
+                    .id_salt((i, quick))
+                    .max_height(height - 56.)
+                    .show(u, |u| -> Result<()> {
+                        u.set_width(width - 18.);
+                        if !quick
+                            && let Some(pet) = crate::dancers::pet_id(self.db[i].base)
+                            && u.button(format!("{}  {}", icon::PAW_PRINT, l[227]))
+                                .clicked()
                         {
-                            p.set_extension("cute");
-                            let mut t = self.db[i].clone();
-                            let border = t.border;
-                            let finish = std::mem::take(&mut t.finish);
-                            t.border = 0;
-                            for r in 0..17 {
-                                if !t.roles.contains_key(&r) {
-                                    t.roles.insert(r, library::hex(&t.clip(r, 96)?.encode()));
-                                }
-                            }
-                            t.border = border;
-                            t.finish = finish;
-                            let b = serde_json::to_vec(&t)?;
-                            ensure!(b.len() <= 20_000_000, "20 MB");
-                            fs::write(p, b)?;
-                            self.note(c, l[52].clone())
+                            self.choose_pet(pet, c);
+                            self.preview = false
                         }
-                        if i >= art::NAMES.len() {
-                            if u.button(&l[30]).clicked()
-                                && let Some(p) = crate::choose()
-                            {
-                                let cover = codec::import(&p)?.resize(192, [0; 4], 255)?;
-                                self.faces[i] = Some(texture(c, &cover.frames[0]));
-                                self.db[i].cover =
-                                    Some(library::hex(&codec::cur(&cover.frames[0], [0, 0])));
-                                self.persist()?
-                            }
-                            if u.button(&l[28]).clicked()
-                                && rfd::MessageDialog::new()
-                                    .set_title(&l[28])
-                                    .set_description(&self.db[i].name)
-                                    .set_buttons(rfd::MessageButtons::YesNo)
-                                    .show()
-                                    == rfd::MessageDialogResult::Yes
-                            {
-                                let old = self.db.remove(i);
-                                if let Err(e) = self.persist() {
-                                    self.db.insert(i, old);
-                                    return Err(e);
+                        crate::roles(u, l, &mut self.role);
+                        // Preview the Windows Hand role without changing the role being edited.
+                        let hover_link = self.role == 0 && u.link(&l[85]).hovered();
+                        let preview_role = if hover_link { 14 } else { self.role };
+                        let t = &mut self.db[i];
+                        let old = (t.finish, t.border, t.ink);
+                        if !quick
+                            && t.base < 34
+                            && !t.roles.contains_key(&0)
+                            && !t.roles.contains_key(&14)
+                        {
+                            u.checkbox(&mut t.finish.animal_only, &l[231]);
+                        }
+                        let mut size = if t.finish.size == 0 {
+                            self.cfg.size
+                        } else {
+                            t.finish.size.clamp(24, 128)
+                        };
+                        u.spacing_mut().item_spacing = vec2(8., 6.);
+                        if !quick {
+                            u.spacing_mut().slider_width = (width * 0.19).clamp(82., 142.);
+                            u.horizontal_wrapped(|u| {
+                                if u.add(Slider::new(&mut size, 24..=128).suffix(" px"))
+                                    .changed()
+                                {
+                                    t.finish.size = size;
                                 }
-                                for items in self.cfg.sets.values_mut() {
-                                    items.remove(&old.name);
+                                u.color_edit_button_srgb(&mut t.ink);
+                                u.add(Slider::new(&mut t.border, 0..=5).text(&l[226]));
+                            });
+                            u.horizontal_wrapped(|u| {
+                                if u.color_edit_button_srgb(&mut t.finish.color).changed()
+                                    && t.finish.amount == 0
+                                {
+                                    t.finish.amount = 65;
                                 }
-                                self.cfg.finishes.remove(&old.name);
-                                self.cfg.fav.remove(&old.name);
-                                self.cfg.history.retain(|x| x != &old.name);
-                                drop(self.faces.remove(i));
-                                self.pick = 0;
-                                self.preview = false;
+                                u.add(Slider::new(&mut t.finish.amount, 0..=100).text(&l[215]));
+                                u.checkbox(&mut t.finish.mirror, &l[182]);
+                                if u.small_button(&l[69]).clicked() {
+                                    t.finish = Default::default();
+                                    t.ink = [255; 3];
+                                    t.border = 0;
+                                    size = self.cfg.size;
+                                }
+                            });
+                            u.horizontal_wrapped(|u| {
+                                u.add(Slider::new(&mut t.finish.saturation, 0..=200).text(&l[216]));
+                                u.add(Slider::new(&mut t.finish.light, -80..=80).text(&l[217]));
+                            });
+                            if old != (t.finish, t.border, t.ink) {
                                 self.cache = None;
+                                self.faces[i] = None;
+                                self.cfg
+                                    .finishes
+                                    .insert(t.name.clone(), (t.finish, t.border, t.ink));
                             }
+                            u.small(&l[225]);
                         }
-                        Ok(())
+                        let reactive = t.reactive(preview_role);
+                        let now = c.input(|i| i.time);
+                        let tile = vec2(
+                            (u.available_width() - u.spacing().item_spacing.x) / 2.,
+                            if quick { 210. } else { 150. },
+                        );
+                        let area =
+                            Rect::from_min_size(u.cursor().min, vec2(u.available_width(), tile.y));
+                        let held = reactive
+                            && c.input(|i| {
+                                i.pointer.any_down()
+                                    && i.pointer.press_origin().is_some_and(|p| area.contains(p))
+                            });
+                        if held != self.press_start.is_some() {
+                            self.press_start = held.then_some(now);
+                            self.cache = None;
+                        }
+                        let time = now - self.press_start.unwrap_or(0.);
+                        if self.cache.as_ref().is_none_or(|v| {
+                            v.0 != i || v.1 != preview_role || v.2.frames[0].width() != size
+                        }) {
+                            let clip = if reactive {
+                                t.reaction(size, held)?
+                            } else {
+                                t.clip(preview_role, size)?
+                            };
+                            let idx = clip.frame(time);
+                            let tex = texture(c, &clip.frames[idx]);
+                            if clip.frames.len() > 1 {
+                                c.request_repaint();
+                            }
+                            self.cache = Some((i, preview_role, clip, idx, tex))
+                        }
+                        let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
+                        let frame = clip.frame(time);
+                        if frame != *idx {
+                            *idx = frame;
+                            *tex = texture(c, &clip.frames[frame]);
+                        }
+                        if clip.frames.len() > 1 {
+                            c.request_repaint_after(Duration::from_millis(32));
+                        }
+                        u.horizontal(|u| {
+                            for color in [
+                                Color32::from_rgb(255, 249, 251),
+                                Color32::from_rgb(44, 37, 59),
+                            ] {
+                                let (r, _) = u.allocate_exact_size(
+                                    tile,
+                                    if reactive {
+                                        Sense::click()
+                                    } else {
+                                        Sense::hover()
+                                    },
+                                );
+                                u.painter().rect_filled(r, 14., color);
+                                let size = Vec2::splat(size as f32 / c.pixels_per_point());
+                                let p = r.center() - size * 0.5;
+                                let d = c.pixels_per_point();
+                                let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
+                                u.painter().image(
+                                    tex.id(),
+                                    Rect::from_min_size(p, size),
+                                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                    Color32::WHITE,
+                                );
+                            }
+                        });
+                        if quick {
+                            u.horizontal_wrapped(|u| {
+                                if button(u, &l[218], a) {
+                                    self.preview_only = false;
+                                }
+                                if u.button(&l[22]).clicked() {
+                                    self.apply(c, i, None)
+                                }
+                            });
+                            return Ok(());
+                        }
+                        if u.button(&l[177]).clicked() {
+                            let mut copy = self.db[i].clone();
+                            copy.name =
+                                format!("{} +", copy.name.chars().take(24).collect::<String>());
+                            self.add(c, copy)?;
+                            self.cfg.fav.insert(self.db[self.pick].name.clone());
+                            self.preview = false;
+                            return Ok(());
+                        }
+                        u.horizontal_wrapped(|u| {
+                            if button(u, &l[22], a) {
+                                self.apply(c, i, None)
+                            }
+                            if u.button(&l[23]).clicked() {
+                                self.apply(c, i, Some(self.role))
+                            }
+                            if u.button(&l[62]).clicked() {
+                                self.preview = false
+                            }
+                        });
+                        u.horizontal_wrapped(|u| -> Result<()> {
+                            if u.button(&l[3]).clicked() && self.editor.confirm(l) {
+                                self.editor_back = self.page;
+                                self.editor.load(self.db[i].clip(self.role, size)?)?;
+                                self.page = 3;
+                                self.preview = false
+                            }
+                            if u.button(&l[54]).clicked() {
+                                self.page = 2;
+                                self.preview = false;
+                                self.set.clear();
+                                self.title = format!("{} +", self.db[i].name)
+                            }
+                            if u.button(&l[26]).clicked()
+                                && let Some(mut p) = rfd::FileDialog::new()
+                                    .set_file_name("CuteCursor.cute")
+                                    .save_file()
+                            {
+                                p.set_extension("cute");
+                                let mut t = self.db[i].clone();
+                                let border = t.border;
+                                let finish = std::mem::take(&mut t.finish);
+                                t.border = 0;
+                                for r in 0..17 {
+                                    if !t.roles.contains_key(&r) {
+                                        t.roles.insert(r, library::hex(&t.clip(r, 96)?.encode()));
+                                    }
+                                }
+                                t.border = border;
+                                t.finish = finish;
+                                let b = serde_json::to_vec(&t)?;
+                                ensure!(b.len() <= 20_000_000, "20 MB");
+                                fs::write(p, b)?;
+                                self.note(c, l[52].clone())
+                            }
+                            if i >= art::NAMES.len() {
+                                if u.button(&l[30]).clicked()
+                                    && let Some(p) = crate::choose()
+                                {
+                                    let cover = codec::import(&p)?.resize(192, [0; 4], 255)?;
+                                    self.faces[i] = Some(texture(c, &cover.frames[0]));
+                                    self.db[i].cover =
+                                        Some(library::hex(&codec::cur(&cover.frames[0], [0, 0])));
+                                    self.persist()?
+                                }
+                                if u.button(&l[28]).clicked()
+                                    && rfd::MessageDialog::new()
+                                        .set_title(&l[28])
+                                        .set_description(&self.db[i].name)
+                                        .set_buttons(rfd::MessageButtons::YesNo)
+                                        .show()
+                                        == rfd::MessageDialogResult::Yes
+                                {
+                                    let old = self.db.remove(i);
+                                    if let Err(e) = self.persist() {
+                                        self.db.insert(i, old);
+                                        return Err(e);
+                                    }
+                                    for items in self.cfg.sets.values_mut() {
+                                        items.remove(&old.name);
+                                    }
+                                    self.cfg.finishes.remove(&old.name);
+                                    self.cfg.fav.remove(&old.name);
+                                    self.cfg.history.retain(|x| x != &old.name);
+                                    drop(self.faces.remove(i));
+                                    self.pick = 0;
+                                    self.preview = false;
+                                    self.cache = None;
+                                }
+                            }
+                            Ok(())
+                        })
+                        .inner
                     })
                     .inner
-                })
-                .inner
-        });
+            });
         if res.should_close() {
             self.preview = false
         }
@@ -1688,8 +1745,12 @@ impl eframe::App for App {
                     self.cfg.pet.size = if step == 9 { 64 } else { 112 };
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
                 }
+                if step == 16 {
+                    self.page = 1;
+                    self.open(0, true);
+                }
                 if step == 8 {
-                    self.open(58);
+                    self.open(58, false);
                     self.role = 0
                 }
             }
@@ -1718,7 +1779,7 @@ impl eframe::App for App {
             });
             self.smoke += 1;
             c.request_repaint();
-            if self.smoke > 384 {
+            if self.smoke > 408 {
                 self.exiting = true;
                 c.send_viewport_cmd(ViewportCommand::Close)
             }

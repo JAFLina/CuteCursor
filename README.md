@@ -1,12 +1,20 @@
 ![CuteCursor](docs/banner.svg)
 
-# CuteCursor 2.2.1 🐾
+# CuteCursor 2.2.2 🐾
 
 **64 темы · 1 088 системных указателей · 42 интерактивных питомца**
 
-[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
+[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
 
 ![Галерея](docs/gallery.png)
+
+## Предпросмотр и настройки курсора
+
+Нажмите на картинку в галерее, чтобы посмотреть курсор на светлом и тёмном фоне. В предпросмотре можно проверить разные системные роли, применить тему или перейти к настройкам.
+
+Кнопка «Настроить» открывает увеличенное окно параметров. На небольших экранах содержимое прокручивается, а крестик закрытия остаётся в шапке обоих окон.
+
+![Предпросмотр](docs/quick.png)
 
 ## Классические курсоры без стрелки
 
