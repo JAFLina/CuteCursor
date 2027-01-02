@@ -1,0 +1,54 @@
+name: Publish CuteCursor 2.2.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.2.2.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/612da67689b519aebd2093b72a1060f558ba0424' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/aaf35b9e4d113cce66695928b6f88f17576a7989' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/f6031ef2d4eaf66c364cdfe20dcde4e522c54d55' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          5f33db289e1ebaeb89710b80411a52e60bb32646437e40198cce993885a7b0c9  CuteCursor-Memes.zip
+          09febe30c419b618b168579ab339180af18979c9ca147711935d2bfa471ba490  CuteCursor-Portable-x64.zip
+          81fcf315ca0f46b90a59ca55ead1233f27772eaebf545b4abe9eb6d4e36f727b  CuteCursor-Setup-x64.exe
+          ddab15fe20253bd3eb5f13a2a8d68a46841b3e3ac0ce2560a0e3a31685b59e59  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Предпросмотр и настройки курсора
+          
+          Нажмите на картинку в галерее, чтобы посмотреть курсор на светлом и тёмном фоне. В предпросмотре можно проверить разные системные роли, применить тему или перейти к настройкам.
+          
+          Кнопка «Настроить» открывает увеличенное окно параметров. На небольших экранах содержимое прокручивается, а крестик закрытия остаётся в шапке обоих окон.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          NOTES
+          gh release create v2.2.2 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target eea9b2b725c36d85f3237e9c78d27790541e0a5f --latest --title 'CuteCursor 2.2.2 · Предпросмотр и настройки курсора 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.2.2
+          mkdir check
+          gh release download v2.2.2 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
