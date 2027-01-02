@@ -124,7 +124,7 @@ impl Theme {
         self.finish.paint(&mut pic);
         Ok(pic)
     }
-    fn finish_clip(&self, mut c: Clip) -> Clip {
+    pub(crate) fn finish_clip(&self, mut c: Clip) -> Clip {
         if self.finish.mirror {
             c.hot[0] = c.frames[0].width() - 1 - c.hot[0];
         }

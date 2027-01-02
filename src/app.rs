@@ -67,6 +67,22 @@ struct Config {
     fav: HashSet<String>,
     history: VecDeque<String>,
 }
+impl Config {
+    fn preview_action(&self, id: usize, mouse: PointerButton, pixels: u32) -> Result<codec::Clip> {
+        let mut pet = std::iter::once(&self.pet)
+            .chain(self.saved_pets.get(&id))
+            .find(|p| p.animal == Some(id) && p.valid())
+            .cloned()
+            .unwrap_or_else(|| crate::motion::Pet::preset(id));
+        pet.size = pixels;
+        let action = if mouse == PointerButton::Secondary {
+            pet.look.right
+        } else {
+            pet.look.left
+        };
+        crate::target::direct_clip(&pet, action)
+    }
+}
 fn check_by_default() -> bool {
     true
 }
@@ -137,7 +153,8 @@ pub struct App {
     db: Vec<Theme>,
     faces: Vec<Option<TextureHandle>>,
     watch: Option<crate::click::Watch>,
-    press_start: Option<f64>,
+    press_start: Option<(PointerButton, f64)>,
+    preview_zoom: f32,
     ask_close: bool,
     exiting: bool,
     hide: bool,
@@ -303,6 +320,7 @@ impl App {
             exiting: false,
             hide: false,
             press_start: None,
+            preview_zoom: 1.,
             checked: false,
             editor_back: 1,
             cursor_tab: false,
@@ -438,6 +456,7 @@ impl App {
     }
     fn open(&mut self, i: usize, preview_only: bool) {
         self.preview_only = preview_only;
+        self.preview_zoom = 1.;
         self.press_start = None;
         self.pick = i;
         self.cache = None;
@@ -924,23 +943,69 @@ impl App {
                         );
                         let area =
                             Rect::from_min_size(u.cursor().min, vec2(u.available_width(), tile.y));
-                        let held = reactive
-                            && c.input(|i| {
-                                i.pointer.any_down()
-                                    && i.pointer.press_origin().is_some_and(|p| area.contains(p))
+                        let pet_id = if quick
+                            && matches!(preview_role, 0 | 14)
+                            && !t.roles.contains_key(&preview_role)
+                        {
+                            crate::dancers::pet_id(t.base)
+                        } else {
+                            None
+                        };
+                        let interactive = reactive || pet_id.is_some();
+                        let over = u.rect_contains_pointer(area);
+                        if quick && over {
+                            let wheel = c.input_mut(|input| {
+                                let dy = input.raw_scroll_delta.y;
+                                input.smooth_scroll_delta.y = 0.;
+                                dy
                             });
-                        if held != self.press_start.is_some() {
-                            self.press_start = held.then_some(now);
+                            let max_zoom = ((tile.min_elem() - 12.) * c.pixels_per_point()
+                                / size as f32)
+                                .clamp(1., 10.);
+                            self.preview_zoom =
+                                (self.preview_zoom * (wheel / 240.).exp()).clamp(0.5, max_zoom);
+                        }
+                        let button_down = if interactive {
+                            c.input(|input| {
+                                [PointerButton::Primary, PointerButton::Secondary]
+                                    .into_iter()
+                                    .find(|&b| {
+                                        input.pointer.button_down(b)
+                                            && input
+                                                .pointer
+                                                .press_origin()
+                                                .is_some_and(|p| area.contains(p))
+                                            || over && input.pointer.button_pressed(b)
+                                    })
+                            })
+                        } else {
+                            None
+                        };
+                        if button_down != self.press_start.map(|v| v.0) {
+                            self.press_start = button_down.map(|b| (b, now));
                             self.cache = None;
                         }
-                        let time = now - self.press_start.unwrap_or(0.);
+                        let time = now - self.press_start.map_or(0., |v| v.1);
+                        let display = if quick {
+                            (size as f32 * self.preview_zoom / c.pixels_per_point())
+                                .min(tile.min_elem() - 8.)
+                        } else {
+                            size as f32 / c.pixels_per_point()
+                        };
+                        let pixels = if quick {
+                            (display * c.pixels_per_point()).round().clamp(12., 256.) as u32
+                        } else {
+                            size
+                        };
                         if self.cache.as_ref().is_none_or(|v| {
-                            v.0 != i || v.1 != preview_role || v.2.frames[0].width() != size
+                            v.0 != i || v.1 != preview_role || v.2.frames[0].width() != pixels
                         }) {
-                            let clip = if reactive {
-                                t.reaction(size, held)?
+                            let clip = if let (Some(id), Some(mouse)) = (pet_id, button_down) {
+                                t.finish_clip(self.cfg.preview_action(id, mouse, pixels)?)
+                            } else if reactive {
+                                t.reaction(pixels, button_down.is_some())?
                             } else {
-                                t.clip(preview_role, size)?
+                                t.clip(preview_role, pixels)?
                             };
                             let idx = clip.frame(time);
                             let tex = texture(c, &clip.frames[idx]);
@@ -965,14 +1030,14 @@ impl App {
                             ] {
                                 let (r, _) = u.allocate_exact_size(
                                     tile,
-                                    if reactive {
+                                    if interactive {
                                         Sense::click()
                                     } else {
                                         Sense::hover()
                                     },
                                 );
                                 u.painter().rect_filled(r, 14., color);
-                                let size = Vec2::splat(size as f32 / c.pixels_per_point());
+                                let size = Vec2::splat(display);
                                 let p = r.center() - size * 0.5;
                                 let d = c.pixels_per_point();
                                 let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
@@ -985,6 +1050,18 @@ impl App {
                             }
                         });
                         if quick {
+                            u.horizontal_wrapped(|u| {
+                                u.small(&l[232]);
+                                if u.small_button(format!("{:.0} % ↺", 100. * self.preview_zoom))
+                                    .clicked()
+                                {
+                                    self.preview_zoom = 1.;
+                                    c.request_repaint();
+                                }
+                                if interactive {
+                                    u.small(&l[233]);
+                                }
+                            });
                             u.horizontal_wrapped(|u| {
                                 if button(u, &l[218], a) {
                                     self.preview_only = false;
@@ -1010,9 +1087,6 @@ impl App {
                             }
                             if u.button(&l[23]).clicked() {
                                 self.apply(c, i, Some(self.role))
-                            }
-                            if u.button(&l[62]).clicked() {
-                                self.preview = false
                             }
                         });
                         u.horizontal_wrapped(|u| -> Result<()> {
@@ -1748,6 +1822,7 @@ impl eframe::App for App {
                 if step == 16 {
                     self.page = 1;
                     self.open(0, true);
+                    self.preview_zoom = 2.;
                 }
                 if step == 8 {
                     self.open(58, false);
@@ -1809,10 +1884,27 @@ mod tests {
         );
     }
     #[test]
+    fn preview_actions_keep_real_size() -> Result<()> {
+        let mut cfg = Config::default();
+        let mut pet = crate::motion::Pet::preset(8);
+        pet.look.left = 5;
+        pet.look.right = 3;
+        cfg.saved_pets.insert(8, pet);
+        let old = cfg.clone();
+        let left = cfg.preview_action(8, PointerButton::Primary, 192)?;
+        let right = cfg.preview_action(8, PointerButton::Secondary, 192)?;
+        assert_eq!(left.frames.len(), 12);
+        assert_eq!(right.frames.len(), 2);
+        assert_eq!(left.frames[0].width(), 192);
+        assert_ne!(left.frames[0], right.frames[0]);
+        assert!(old == cfg);
+        Ok(())
+    }
+    #[test]
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 232);
+            assert_eq!(l.len(), 234);
             assert!(!l.iter().any(String::is_empty))
         }
     }

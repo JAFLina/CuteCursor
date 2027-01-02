@@ -1,12 +1,20 @@
 ![CuteCursor](docs/banner.svg)
 
-# CuteCursor 2.2.2 🐾
+# CuteCursor 2.2.3 🐾
 
 **64 темы · 1 088 системных указателей · 42 интерактивных питомца**
 
-[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.2/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
+[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.3/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.3/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.3/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
 
 ![Галерея](docs/gallery.png)
+
+## Масштаб и реакции в предпросмотре
+
+Наведите мышь на светлую или тёмную область предпросмотра и прокрутите колёсико. Размер системного курсора останется прежним. Нажмите на процент масштаба, чтобы вернуться к 100 %.
+
+Удерживайте левую или правую кнопку мыши на превью, чтобы проверить назначенные реакции питомца. У мемных тем без отдельного профиля обе кнопки показывают общую реакцию.
+
+В настройках курсора убрали дублирующую кнопку «Закрыть». Крестик остаётся в правом верхнем углу.
 
 ## Предпросмотр и настройки курсора
 
