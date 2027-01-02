@@ -205,3 +205,30 @@ fn catalog() -> anyhow::Result<()> {
     sheet.save("docs/catalog.png")?;
     Ok(())
 }
+#[test]
+#[ignore = "Check native animal poses and draw comparison"]
+fn classic_sheet() -> anyhow::Result<()> {
+    let mut sheet = image::RgbaImage::from_pixel(700, 420, image::Rgba([250, 243, 248, 255]));
+    let dir = std::env::temp_dir().join(format!("cute-poses-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    for i in 0..35 {
+        let mut theme = library::Theme::builtin(if i == 34 { dancers::YANA } else { i });
+        theme.finish.animal_only = i < 34;
+        for (slot, r) in [0, 14].into_iter().enumerate() {
+            let file = dir.join(format!("{i}-{r}.cur"));
+            std::fs::write(&file, theme.cursor_file(r, 56)?)?;
+            system::validate(&file)?;
+            std::fs::remove_file(file)?;
+            let pic = theme.clip(r, 56)?;
+            image::imageops::overlay(
+                &mut sheet,
+                &pic.frames[0],
+                (i % 5 * 140 + slot * 58 + 8) as i64,
+                (i / 5 * 60 + 2) as i64,
+            );
+        }
+    }
+    std::fs::remove_dir(dir)?;
+    sheet.save("docs/classic.png")?;
+    Ok(())
+}

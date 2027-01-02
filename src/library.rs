@@ -16,6 +16,7 @@ pub struct Finish {
     pub saturation: u8,
     pub light: i8,
     pub mirror: bool,
+    pub animal_only: bool,
 }
 impl Default for Finish {
     fn default() -> Self {
@@ -26,6 +27,7 @@ impl Default for Finish {
             saturation: 100,
             light: 0,
             mirror: false,
+            animal_only: false,
         }
     }
 }
@@ -151,7 +153,7 @@ impl Theme {
         let mut frames = vec![];
         let mut hot = [0; 2];
         for f in 0..count {
-            let (im, h) = art::cursor(self.base, r, f, n)?;
+            let (im, h) = art::themed_cursor(self.base, r, f, n, self.finish.animal_only)?;
             frames.push(im);
             hot = h
         }
@@ -200,7 +202,8 @@ impl Theme {
                     n,
                 )?
             } else {
-                let (im, h) = art::cursor(self.base, if pressed { 14 } else { 0 }, 0, n)?;
+                let (im, h) =
+                    art::themed_cursor(self.base, if pressed { 14 } else { 0 }, 0, n, false)?;
                 hot = h;
                 im
             };
@@ -374,6 +377,27 @@ fn gallery_reactions() -> Result<()> {
                 down.frames.len(),
                 if i > crate::dancers::FIRST { 12 } else { 1 }
             );
+        }
+    }
+    Ok(())
+}
+#[test]
+fn classic_link_poses() -> Result<()> {
+    for i in 0..34 {
+        let mut t = Theme::builtin(i);
+        let original = t.clip(0, 32)?;
+        let text = t.clip(5, 32)?;
+        t.finish.animal_only = true;
+        assert_ne!(original.frames, t.clip(0, 32)?.frames);
+        assert_eq!(text.frames, t.clip(5, 32)?.frames);
+        for n in [32, 48, 128] {
+            let a = t.clip(0, n)?;
+            let b = t.clip(14, n)?;
+            assert_ne!(a.frames, b.frames);
+            assert_eq!(a.hot, b.hot);
+            for c in [a, b] {
+                assert!(c.frames[0].get_pixel(c.hot[0], c.hot[1])[3] > 0);
+            }
         }
     }
     Ok(())

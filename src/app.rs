@@ -194,6 +194,20 @@ impl App {
             cfg.sounds.choice = [cfg.sound.min(6); 2];
             cfg.sound = 0;
         }
+        let new_name = art::NAMES[crate::dancers::YANA];
+        if let Some(value) = cfg.finishes.remove("Яна") {
+            cfg.finishes.entry(new_name.into()).or_insert(value);
+        }
+        for names in cfg.sets.values_mut().chain(std::iter::once(&mut cfg.fav)) {
+            if names.remove("Яна") {
+                names.insert(new_name.into());
+            }
+        }
+        for name in &mut cfg.history {
+            if name == "Яна" {
+                *name = new_name.into();
+            }
+        }
         cfg.lang = cfg.lang.min(4);
         cfg.size = cfg.size.clamp(24, 128);
         let mut db: Vec<_> = (0..art::NAMES.len()).map(Theme::builtin).collect();
@@ -812,11 +826,13 @@ impl App {
                     }
                     crate::roles(u, l, &mut self.role);
                     // Preview the Windows Hand role without changing the role being edited.
-                    let hover_link =
-                        self.role == 0 && self.db[i].base >= 34 && u.link(&l[85]).hovered();
+                    let hover_link = self.role == 0 && u.link(&l[85]).hovered();
                     let preview_role = if hover_link { 14 } else { self.role };
                     let t = &mut self.db[i];
                     let old = (t.finish, t.border, t.ink);
+                    if t.base < 34 && !t.roles.contains_key(&0) && !t.roles.contains_key(&14) {
+                        u.checkbox(&mut t.finish.animal_only, &l[231]);
+                    }
                     let mut size = if t.finish.size == 0 {
                         self.cfg.size
                     } else {
@@ -1735,7 +1751,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 231);
+            assert_eq!(l.len(), 232);
             assert!(!l.iter().any(String::is_empty))
         }
     }

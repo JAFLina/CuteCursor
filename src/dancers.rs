@@ -126,7 +126,7 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
         }
     }
     if yana {
-        s += "<path fill='#352835' d='M24 59Q50 66 74 59L78 78L68 83L64 78L61 89H37L34 78L29 83L21 78Z'/><path d='M41 69L50 78L60 69' fill='none' stroke='#ffcf79' stroke-width='3'/><circle cx='50' cy='79' r='4' fill='#ffe59e' stroke-width='2'/>";
+        s += "<path fill='#352835' d='M24 59Q50 66 74 59L78 78L68 83L64 78L61 89H37L34 78L29 83L21 78Z'/>";
     }
     if p.look.scarf {
         s += &format!("<path fill='{accent}' d='M27 58Q50 68 73 58L71 69Q51 76 29 69Z'/>");

@@ -64,7 +64,7 @@ pub const NAMES: [&str; 64] = [
     "Smiley Cat",
     "Happy Cat",
     "Dam Dam",
-    "Яна",
+    "Yana Fox",
 ];
 pub fn group(i: usize) -> usize {
     match i {
@@ -110,6 +110,12 @@ pub fn render(svg: &[u8], size: u32) -> Result<RgbaImage> {
         image::Rgba([c.red(), c.green(), c.blue(), c.alpha()])
     }))
 }
+const COATS: [&str; 34] = [
+    "fffaf4", "57516a", "ffb46d", "c6b8eb", "ffb9cf", "8bd7db", "fff0d9", "ff9fab", "fffbf6",
+    "ffc1dd", "e6dbff", "ffdeb6", "bcdcf9", "f6ac65", "dc8951", "d1a888", "fff4de", "ffca85",
+    "ff8749", "a7aec6", "b98067", "aa7563", "dca777", "c37248", "ffcc88", "ededda", "c99270",
+    "fffaf6", "ad7b60", "85dabb", "e7dbff", "ffafca", "9dde8b", "aa8fe6",
+];
 pub fn face(i: usize, happy: bool) -> String {
     if i >= crate::dancers::FIRST {
         return crate::dancers::pose(&crate::dancers::preset(i), 3, happy);
@@ -117,12 +123,7 @@ pub fn face(i: usize, happy: bool) -> String {
     if i >= 34 {
         return crate::stickers::draw(i, happy);
     }
-    let c = [
-        "fffaf4", "57516a", "ffb46d", "c6b8eb", "ffb9cf", "8bd7db", "fff0d9", "ff9fab", "fffbf6",
-        "ffc1dd", "e6dbff", "ffdeb6", "bcdcf9", "f6ac65", "dc8951", "d1a888", "fff4de", "ffca85",
-        "ff8749", "a7aec6", "b98067", "aa7563", "dca777", "c37248", "ffcc88", "ededda", "c99270",
-        "fffaf6", "ad7b60", "85dabb", "e7dbff", "ffafca", "9dde8b", "aa8fe6",
-    ][i];
+    let c = COATS[i];
     // Each group has a distinct silhouette, kept open around the eyes at 32 px.
     let ears = match i {
         5 => "M13 44V14H25V23H34V34",
@@ -220,10 +221,34 @@ pub fn face(i: usize, happy: bool) -> String {
 pub fn svg(body: &str) -> String {
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>{body}</svg>")
 }
+fn classic_pose(i: usize, link: bool) -> String {
+    let head = face(i, link);
+    if !link {
+        return format!(
+            "<g transform='translate(50 63) rotate(-8) scale(.9) translate(-50 -63)'>{head}</g>"
+        );
+    }
+    let coat = COATS[i];
+    format!(
+        "<g transform='translate(50 63) rotate(9) scale(.84) translate(-50 -63)'>{head}</g><g transform='rotate(-18 20 68)' fill='#{coat}' stroke='#49333e' stroke-width='4' stroke-linejoin='round'><path d='M9 85Q1 75 7 61L9 54Q13 49 18 53Q25 47 29 55Q36 54 36 62L34 73Q33 90 19 90Q13 90 9 85Z'/><path fill='#f590a3' stroke='none' d='M12 76Q21 60 29 76Q31 83 21 81Q10 84 12 76'/><path d='M13 63v1M21 59v2M29 63v1' stroke='#f590a3' stroke-width='5' stroke-linecap='round'/></g>"
+    )
+}
+#[cfg(test)]
 pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 2])> {
-    if i >= 34 && matches!(r, 0..=2 | 14) {
+    themed_cursor(i, r, f, n, false)
+}
+pub fn themed_cursor(
+    i: usize,
+    r: usize,
+    f: usize,
+    n: u32,
+    animal_only: bool,
+) -> Result<(RgbaImage, [u32; 2])> {
+    if (i >= 34 || animal_only) && matches!(r, 0..=2 | 14) {
         let dance = i >= crate::dancers::FIRST;
-        let mut body = if dance {
+        let mut body = if i < 34 {
+            classic_pose(i, r == 14)
+        } else if dance {
             crate::dancers::pose(&crate::dancers::preset(i), f, r == 14)
         } else {
             crate::stickers::pose(i, r == 14)
@@ -237,7 +262,9 @@ pub fn cursor(i: usize, r: usize, f: usize, n: u32) -> Result<(RgbaImage, [u32; 
                 f * 45
             );
         }
-        let hot = if dance {
+        let hot = if i < 34 {
+            [n / 2, n * 63 / 100]
+        } else if dance {
             [n * 32 / 100, n * 40 / 100]
         } else {
             [n * 11 / 100; 2]

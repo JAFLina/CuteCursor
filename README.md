@@ -1,16 +1,18 @@
 ![CuteCursor](docs/banner.svg)
 
-# CuteCursor 2.2.0 🐾
+# CuteCursor 2.2.1 🐾
 
 **64 темы · 1 088 системных указателей · 42 интерактивных питомца**
 
-[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.0/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.0/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.0/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
+[Установщик для Windows x64](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Setup-x64.exe) · [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Portable-x64.zip) · [17 мемных тем](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Memes.zip) · [Руководство](docs/Guide.md)
 
 ![Галерея](docs/gallery.png)
 
-## Яна и новая галерея
+## Классические курсоры без стрелки
 
-Обновлены все 64 темы. Указатели для текста, ссылок и изменения размера получили более отчётливые силуэты. В галерее появилась рыжая лисичка Яна, а Crunchy Cat теперь жуёт рыбку.
+В 34 классических темах можно сделать самого зверька указателем. Откройте «Галерея → Настроить», включите «Зверёк без стрелки» и примените тему. Выбор сохраняется отдельно для каждой темы.
+
+Наведите мышь на «Выбор ссылки» в предпросмотре. Зверёк наклонит голову и поднимет лапку. Точка клика останется у носа. Для текста и изменения размера сохраняются привычные обозначения.
 
 В галерее нажмите «Настроить», чтобы изменить размер, оттенок, насыщенность, яркость, контур и отражение. Настройки сохраняются отдельно для каждой темы. В редакторе можно вернуться назад, отменить или повторить правку и закрыть объект.
 
