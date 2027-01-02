@@ -1,0 +1,54 @@
+name: Publish CuteCursor 2.2.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.2.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/cd21db8f58396af2680c6a65fa39c02dc2eb3c02' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/42b9143ab546f9d8aff4bb26ee9f97f74b08bdb2' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/f6031ef2d4eaf66c364cdfe20dcde4e522c54d55' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          5f33db289e1ebaeb89710b80411a52e60bb32646437e40198cce993885a7b0c9  CuteCursor-Memes.zip
+          e6df64cba63b57f963fbf4635bc2dc5acd7363fb790944ee5596a2e07e0a9e20  CuteCursor-Portable-x64.zip
+          9e22246c99bb1e1f17bb383e4d2c2a664570504a0576d231b7a7ee66acc8a8ab  CuteCursor-Setup-x64.exe
+          a6b76f81aa2d423ff651c29b0976e708d3a77d8217406970490b37977f0f266d  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Классические курсоры без стрелки
+          
+          В 34 классических темах можно сделать самого зверька указателем. Откройте «Галерея → Настроить», включите «Зверёк без стрелки» и примените тему. Выбор сохраняется отдельно для каждой темы.
+          
+          Наведите мышь на «Выбор ссылки» в предпросмотре. Зверёк наклонит голову и поднимет лапку. Точка клика останется у носа. Для текста и изменения размера сохраняются привычные обозначения.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.1/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          NOTES
+          gh release create v2.2.1 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target fce4f8f04d0198fd713ded925482a0397165036e --latest --title 'CuteCursor 2.2.1 · Классические курсоры без стрелки 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.2.1
+          mkdir check
+          gh release download v2.2.1 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
