@@ -1,0 +1,56 @@
+name: Publish CuteCursor 2.2.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.2.3.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/710fe4693e5008aef08010ee816d9221533816dc' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/d8664484507ac3c2e11c481782bb19de2665001d' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/f6031ef2d4eaf66c364cdfe20dcde4e522c54d55' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          5f33db289e1ebaeb89710b80411a52e60bb32646437e40198cce993885a7b0c9  CuteCursor-Memes.zip
+          2aa7530283ec720ba1d71f1a42640578191965b6d3fcd7cb4353db2074140ac6  CuteCursor-Portable-x64.zip
+          659b05789d7a96f62527d4f3d2236a6fda4c8c1c3564fe5c79f5c808f5d4a91c  CuteCursor-Setup-x64.exe
+          13b7920d968ddaee5808153809f817aa20c8391fa6f23b94b3ea4bf7acec3b11  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Масштаб и реакции в предпросмотре
+          
+          Наведите мышь на светлую или тёмную область предпросмотра и прокрутите колёсико. Размер системного курсора останется прежним. Нажмите на процент масштаба, чтобы вернуться к 100 %.
+          
+          Удерживайте левую или правую кнопку мыши на превью, чтобы проверить назначенные реакции питомца. У мемных тем без отдельного профиля обе кнопки показывают общую реакцию.
+          
+          В настройках курсора убрали дублирующую кнопку «Закрыть». Крестик остаётся в правом верхнем углу.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.3/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.3/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          NOTES
+          gh release create v2.2.3 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target 5ce4479e6ec5e837b5d5c2c68d9d4a5dd196be73 --latest --title 'CuteCursor 2.2.3 · Масштаб и реакции в предпросмотре 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.2.3
+          mkdir check
+          gh release download v2.2.3 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
