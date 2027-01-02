@@ -1,0 +1,59 @@
+name: Publish CuteCursor 2.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.2.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'JAFLina/CuteCursor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: JAFLina/CuteCursor
+    steps:
+      - name: Verify the tested Windows builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/1f6a502e02293a404376319d312319a040971c1c' > CuteCursor-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/e0d2b28c98a0c33d5cbf7e93b628682f7f8c0bea' > CuteCursor-Portable-x64.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/JAFLina/CuteCursor/git/blobs/f6031ef2d4eaf66c364cdfe20dcde4e522c54d55' > CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Memes.zip
+          unzip -tq CuteCursor-Portable-x64.zip
+          unzip -p CuteCursor-Portable-x64.zip CuteCursor.exe > CuteCursor.exe
+          cat > SHA256.txt <<'HASHES'
+          5f33db289e1ebaeb89710b80411a52e60bb32646437e40198cce993885a7b0c9  CuteCursor-Memes.zip
+          d38d6fa1cf38935f958bdaad0ad1cba43c9d4a349d9ee0fbe6e6f96654073aef  CuteCursor-Portable-x64.zip
+          3237003cc71b92005aca8857906f8b89e3122e8b4f3bfb0b6a9b650ca3c99f6d  CuteCursor-Setup-x64.exe
+          71e7caf0f1fb57e7ec8bfad9fc4f6fc6408f4b96f083cf5c3ac0cdbc8035e514  CuteCursor.exe
+          HASHES
+          sha256sum --check SHA256.txt
+      - name: Publish stable release and check update files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Яна и новая галерея
+          
+          Обновлены все 64 темы. Указатели для текста, ссылок и изменения размера получили более отчётливые силуэты. В галерее появилась рыжая лисичка Яна, а Crunchy Cat теперь жуёт рыбку.
+          
+          В галерее нажмите «Настроить», чтобы изменить размер, оттенок, насыщенность, яркость, контур и отражение. Настройки сохраняются отдельно для каждой темы. В редакторе можно вернуться назад, отменить или повторить правку и закрыть объект.
+          
+          Для левой и правой кнопок мыши есть отдельный раздел «Звуки». Чтобы слышать щелчки и видеть реакции питомцев, оставьте CuteCursor в трее.
+          
+          Если вы обновились с предыдущей версии, примените любимую тему заново. Windows получит статичные курсоры сразу в нескольких размерах и сможет использовать их после выхода из приложения.
+
+          **Первая установка** · Для Windows x64 скачайте [установщик](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.0/CuteCursor-Setup-x64.exe) или распакуйте [Portable](https://github.com/JAFLina/CuteCursor/releases/download/v2.2.0/CuteCursor-Portable-x64.zip) вместе с portable.flag. Отдельный CuteCursor.exe используется встроенным обновлением. Файлы без цифровой подписи.
+
+          ![Новые курсоры](https://raw.githubusercontent.com/JAFLina/CuteCursor/v2.2.0/docs/catalog.png)
+          NOTES
+          gh release create v2.2.0 CuteCursor-Setup-x64.exe CuteCursor-Portable-x64.zip CuteCursor.exe CuteCursor-Memes.zip SHA256.txt --target 3e417577af58766a6bf561e7ecada957a338dc97 --latest --title 'CuteCursor 2.2.0 · Яна и новая галерея 🐾' --notes-file notes.md
+          test "$(gh api repos/JAFLina/CuteCursor/releases/latest --jq .tag_name)" = v2.2.0
+          mkdir check
+          gh release download v2.2.0 --dir check
+          cd check
+          cmp SHA256.txt ../SHA256.txt
+          sha256sum --check SHA256.txt
