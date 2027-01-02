@@ -31,7 +31,12 @@ impl Instance {
     pub fn acquire() -> std::io::Result<Option<Self>> {
         use windows_sys::Win32::System::Threading::CreateMutexW;
         unsafe {
-            let mutex = CreateMutexW(null_mut(), 0, wide(r"Local\CuteCursor.Singleton").as_ptr());
+            let key = wide(if cfg!(feature = "screens") {
+                r"Local\CuteCursor.Screens"
+            } else {
+                r"Local\CuteCursor.Singleton"
+            });
+            let mutex = CreateMutexW(null_mut(), 0, key.as_ptr());
             if mutex.is_null() {
                 return Err(std::io::Error::last_os_error());
             }

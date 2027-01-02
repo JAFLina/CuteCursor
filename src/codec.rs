@@ -78,8 +78,22 @@ fn chunk(tag: &[u8], d: &[u8]) -> Vec<u8> {
 }
 impl Clip {
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_sizes(&[])
+    }
+    pub fn encode_sizes(&self, others: &[Clip]) -> Vec<u8> {
+        let image = |i: usize| {
+            let primary = cur(&self.frames[i], self.hot);
+            if others.is_empty() {
+                return primary;
+            }
+            let mut images = vec![primary];
+            for variant in others {
+                images.push(cur(&variant.frames[i], variant.hot));
+            }
+            multi_cur(&images)
+        };
         if self.frames.len() == 1 {
-            return cur(&self.frames[0], self.hot);
+            return image(0);
         }
         let n = self.frames.len() as u32;
         let mut hdr = vec![];
@@ -94,8 +108,8 @@ impl Clip {
         }
         data.extend(chunk(b"rate", &rate));
         let mut list = b"fram".to_vec();
-        for im in &self.frames {
-            list.extend(chunk(b"icon", &cur(im, self.hot)))
+        for i in 0..self.frames.len() {
+            list.extend(chunk(b"icon", &image(i)))
         }
         data.extend(chunk(b"LIST", &list));
         chunk(b"RIFF", &data)

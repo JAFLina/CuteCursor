@@ -91,9 +91,9 @@ pub fn pose(i: usize, link: bool) -> String {
             _ => ("#b6b9d1", "#815377"),
         };
         let wrist = if link {
-            "M42 73Q62 96 85 90Q105 76 81 53L64 32Z"
+            "M35 69L63 93Q87 100 94 76Q93 61 67 39Z"
         } else {
-            "M20 38C5 30 -1 16 7 8Q18 -3 33 12L52 35Q63 22 75 40L93 62Q101 80 82 92Q64 103 43 84L17 61Q5 48 20 38Z"
+            "M20 38C6 27 1 17 7 9Q14 1 24 7L52 35Q64 22 75 40L91 61C106 84 76 109 53 90L17 61Q5 47 20 38Z"
         };
         let toes = if link {
             "<path d='M18 29C-9 8 13 -7 29 14L33 18C36 -2 59 2 56 24C75 7 87 27 68 42C94 41 92 66 66 65Q51 86 31 71L14 56C-7 54 0 29 18 29Z'/><g fill='PAD' stroke='none'><ellipse cx='17' cy='17' rx='7' ry='9'/><ellipse cx='44' cy='18' rx='6' ry='8'/><ellipse cx='64' cy='31' rx='6' ry='8'/><circle cx='74' cy='54' r='7'/><circle cx='14' cy='44' r='7'/><path d='M28 52Q21 39 36 37Q54 30 55 48Q65 67 44 61Q24 68 28 52'/></g>"
@@ -117,17 +117,17 @@ pub fn pose(i: usize, link: bool) -> String {
     };
     let tail = match i {
         39 | 44 => "<circle cx='82' cy='72' r='11'/>",
-        38 | 45 | 40 => "<path d='M62 81Q94 77 91 45Q108 80 76 89Z'/>",
+        38 | 45 | 40 => "<path d='M65 80Q86 75 89 50Q102 80 77 89Z'/>",
         _ => "<path d='M67 77C95 86 76 51 90 53C104 58 99 97 64 88Z'/>",
     };
     let (head, body) = if link {
         (
-            "translate(20 0) scale(.71)",
+            "translate(20 0) scale(.77)",
             "<path d='M38 61C14 52 16 31 7 19Q1 3 16 5Q24 6 26 20L42 39Q77 38 79 78Q87 98 65 93L52 89Q27 102 28 81Z'/><ellipse fill='#fff4e7' stroke='none' cx='54' cy='73' rx='14' ry='16'/><path fill='none' d='M62 60Q48 80 68 77M36 82Q44 77 48 91'/><circle fill='#f596a5' stroke='none' cx='16' cy='16' r='5'/>",
         )
     } else {
         (
-            "translate(8 4) rotate(-23 34 34) scale(.68)",
+            "translate(12 5) rotate(-16 34 34) scale(.73)",
             "<path d='M25 42C9 35 -3 3 14 5Q24 4 40 25Q72 31 80 63L88 81Q90 96 75 90L60 79Q41 81 22 62L8 49Q0 32 25 42Z'/><circle fill='#f596a5' stroke='none' cx='14' cy='14' r='4'/><path fill='#fff4e7' stroke='none' d='M25 53Q45 50 62 72Q41 78 25 53'/><path d='M53 62Q42 74 51 89Q61 102 69 87L71 76'/>",
         )
     };
@@ -243,22 +243,22 @@ fn meme(i: usize, link: bool) -> String {
             }
         }
     } else {
-        "<path stroke-width='6' d='M24 39h3M58 39h3'/><path stroke='#ffacaf' d='M17 47h6M61 47h6'/><path fill='none' d='M33 46q5 8 10 0q5 8 10 0'/>"
+        "<path stroke-width='6' d='M23 38h4M57 38h4'/><path stroke='#ffacaf' d='M17 47h6M61 47h6'/><path fill='none' d='M33 46q5 8 10 0q5 8 10 0'/>"
     };
     let arms = if link {
         "M24 66Q6 66 12 55Q16 50 27 59M61 64Q85 51 84 66Q81 76 67 77"
     } else {
-        "M33 74L34 84Q39 95 45 84L45 75M55 74L53 85"
+        "M29 68Q22 81 36 81L39 71M52 71Q48 84 60 82L62 70"
     };
     let body = format!(
-        "<g stroke='{ink}' stroke-linecap='round' stroke-linejoin='round' stroke-width='4' fill='{fur}'><path fill='{patch}' d='M60 84C94 104 105 53 82 61Q72 67 83 75L59 73Z'/><path d='M24 50C12 70 17 95 30 94L43 92Q81 101 65 54Z'/>{ears}<path d='M23 61C-4 50 8 15 43 15C83 15 92 50 64 61'/>{marking}<path d='{arms}'/><g fill='{ink}'>{face}</g></g>"
+        "<g stroke='{ink}' stroke-linecap='round' stroke-linejoin='round' stroke-width='4' fill='{fur}'><path fill='{patch}' d='M60 84C94 104 105 53 82 61Q72 67 83 75L59 73Z'/><path d='M22 51C19 65 9 89 27 93L45 91Q78 101 66 54Z'/>{ears}<path d='M21 63C-4 54 7 14 43 15C84 15 92 50 65 63'/>{marking}<path d='{arms}'/><g fill='{ink}'>{face}</g></g>"
     );
     body.replace("PATCH", patch)
 }
 fn reactions(i: usize, link: bool) -> String {
     let ink = if i == 56 { "#302639" } else { "#65434a" };
     let mut s = format!(
-        "<g stroke='{ink}' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' fill='#fff8ee'>"
+        "<g stroke='{ink}' stroke-width='4.6' stroke-linecap='round' stroke-linejoin='round' fill='#fff4df'>"
     );
     s += match i {
         52 => {

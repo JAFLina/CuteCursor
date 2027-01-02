@@ -37,7 +37,7 @@ impl Pet {
         Self {
             animal: Some(i),
             look: crate::studio::Studio {
-                left: if i >= crate::dancers::PET {
+                left: if (crate::dancers::PET..crate::dancers::YANA_PET).contains(&i) {
                     4 + i - crate::dancers::PET
                 } else {
                     1
@@ -54,7 +54,7 @@ impl Pet {
             && self.target < 8
             && self.targets.iter().all(|t| (8..=40).contains(&t.size))
             && self.animal.is_none_or(|i| i < crate::dancers::END)
-            && (32..=112).contains(&self.size)
+            && (32..=128).contains(&self.size)
             && (25..=250).contains(&self.speed)
             && (0..=48).contains(&self.offset)
     }

@@ -153,9 +153,26 @@ pub fn role(p: &Pet, r: usize, permanent: bool) -> Result<Clip> {
         ticks: vec![6; count],
     })
 }
+fn native_role(p: &Pet, r: usize) -> Result<PathBuf> {
+    let bytes = library::native_sizes(p.size, |size| {
+        let mut scaled = p.clone();
+        scaled.size = size;
+        role(&scaled, r, true)
+    })?;
+    library::install_bytes(bytes)
+}
 pub fn scheme(p: &Pet, permanent: bool) -> Result<Vec<(usize, PathBuf)>> {
     (0..17)
-        .map(|r| Ok((r, library::install(&role(p, r, permanent)?)?)))
+        .map(|r| {
+            Ok((
+                r,
+                if permanent {
+                    native_role(p, r)?
+                } else {
+                    library::install(&role(p, r, false)?)?
+                },
+            ))
+        })
         .collect()
 }
 #[test]
@@ -205,7 +222,7 @@ pub fn direct_bindings(p: &Pet) -> Result<Vec<crate::click::Binding>> {
         system::validate(&file)?;
         Ok(file)
     };
-    let idle = path(0)?;
+    let idle = native_role(p, 0)?;
     let pressed = path(p.look.left)?;
     let right = path(p.look.right)?;
     Ok([0, 14]

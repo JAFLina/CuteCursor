@@ -46,6 +46,11 @@ impl Binding {
 }
 pub struct Watch(mpsc::Sender<()>, Option<thread::JoinHandle<()>>);
 pub fn listen(mut roles: Vec<Binding>, sounds: crate::sounds::Pair, rx: mpsc::Receiver<()>) {
+    for role in &roles {
+        if role.current() {
+            role.set(0);
+        }
+    }
     let mut held = 0;
     loop {
         let stop = !matches!(

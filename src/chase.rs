@@ -302,7 +302,7 @@ pub fn frame(p: &Pet, id: usize, n: u32, dot: bool) -> Result<image::RgbaImage> 
     } else {
         body
     };
-    let mut im = art::render(art::svg(&svg).as_bytes(), n)?;
+    let mut im = art::render_cursor(&svg, n)?;
     outline(&mut im, p.look.width, p.look.line);
     Ok(im)
 }

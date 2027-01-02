@@ -184,6 +184,7 @@ impl App {
         self.cfg.live = false;
     }
     pub(super) fn choose_pet(&mut self, id: usize, ctx: &Context) {
+        self.cursor_tab = false;
         self.cfg.select_animal(id);
         self.play.tab = 0;
         self.page = 7;
@@ -365,7 +366,7 @@ impl App {
                                 }
                                 1 => {
                                     toggle(u, &mut look.emotions, &l[178]);
-                                    self.cfg.sounds.controls(u, l)?;
+
                                     if !look.direct {
                                         options(u, &mut look.gait, &l[145..149]);
                                     }
@@ -398,7 +399,7 @@ impl App {
                                             .inner;
                                         options(u, value, &l[151..155]);
                                         u.horizontal_wrapped(|u| {
-                                            for i in crate::dancers::PET..crate::dancers::END {
+                                            for i in crate::dancers::PET..crate::dancers::YANA_PET {
                                                 u.selectable_value(
                                                     value,
                                                     4 + i - crate::dancers::PET,
@@ -494,7 +495,8 @@ impl App {
                                                 .encode(),
                                             )?;
                                         }
-                                        if u.button(&l[3]).clicked() {
+                                        if u.button(&l[3]).clicked() && self.editor.confirm(l) {
+                                            self.editor_back = 7;
                                             self.editor.load(if p.look.direct {
                                                 crate::target::direct_clip(p, p.look.left)?
                                             } else {
@@ -757,7 +759,7 @@ impl App {
             .inner?;
         {
             u.horizontal_wrapped(|u| {
-                u.strong(format!("{}  ·  41", l[108]));
+                u.strong(format!("{}  ·  42", l[108]));
                 u.selectable_value(&mut self.play.tab, 0, &l[14]);
                 u.selectable_value(&mut self.play.tab, 7, &l[189]);
                 for g in 1..=6 {
@@ -765,14 +767,16 @@ impl App {
                 }
             });
             let ids: Vec<_> = [
-                35, 36, 37, 38, 39, 40, 34, 2, 13, 18, 27, 29, 31, 20, 19, 30, 0, 1, 3, 4, 5, 6, 7,
-                8, 9, 10, 11, 12, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 32, 33,
+                41, 36, 35, 37, 38, 39, 40, 34, 2, 13, 18, 27, 29, 31, 20, 19, 30, 0, 1, 3, 4, 5,
+                6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 32, 33,
             ]
             .into_iter()
             .filter(|&i| {
                 self.play.tab == 0
                     || self.play.tab
-                        == if i >= crate::dancers::PET {
+                        == if i == crate::dancers::YANA_PET {
+                            3
+                        } else if i >= crate::dancers::PET {
                             6
                         } else {
                             art::group(if i == 34 { 8 } else { i })
@@ -810,7 +814,9 @@ impl App {
                                 painter.rect_filled(
                                     r,
                                     15.,
-                                    stripe(if i >= crate::dancers::PET {
+                                    stripe(if i == crate::dancers::YANA_PET {
+                                        3
+                                    } else if i >= crate::dancers::PET {
                                         6
                                     } else {
                                         art::group(if i == 34 { 8 } else { i })

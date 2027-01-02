@@ -7,8 +7,58 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::PathBuf};
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finish {
+    pub size: u32,
+    pub color: [u8; 3],
+    pub amount: u8,
+    pub saturation: u8,
+    pub light: i8,
+    pub mirror: bool,
+}
+impl Default for Finish {
+    fn default() -> Self {
+        Self {
+            size: 0,
+            color: [244, 114, 155],
+            amount: 0,
+            saturation: 100,
+            light: 0,
+            mirror: false,
+        }
+    }
+}
+impl Finish {
+    pub fn paint(self, im: &mut image::RgbaImage) {
+        if self.mirror {
+            image::imageops::flip_horizontal_in_place(im);
+        }
+        if self.amount == 0 && self.saturation == 100 && self.light == 0 {
+            return;
+        }
+        for px in im.pixels_mut() {
+            if px[3] == 0 {
+                continue;
+            }
+            let lum = (px[0] as i32 * 54 + px[1] as i32 * 183 + px[2] as i32 * 19) / 256;
+            for (ch, tint) in px.0[..3].iter_mut().zip(self.color) {
+                let base = lum + (*ch as i32 - lum) * self.saturation as i32 / 100;
+                let tone = if lum < 150 {
+                    lum * tint as i32 / 150
+                } else {
+                    tint as i32 + (255 - tint as i32) * (lum - 150) / 105
+                };
+                *ch = (base + (tone - base) * self.amount as i32 / 100 + self.light as i32)
+                    .clamp(0, 255) as u8;
+            }
+        }
+    }
+}
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Theme {
+    #[serde(default)]
+    pub finish: Finish,
     #[serde(default)]
     pub border: u32,
     #[serde(default)]
@@ -48,6 +98,8 @@ impl Theme {
         ensure!(
             self.base < art::NAMES.len()
                 && self.border <= 5
+                && (self.finish.size == 0 || (24..=128).contains(&self.finish.size))
+                && self.finish.amount <= 100
                 && !self.name.trim().is_empty()
                 && self.name.len() <= 120
                 && self.tags.len() < 500
@@ -62,23 +114,34 @@ impl Theme {
         Ok(())
     }
     pub fn portrait(&self) -> Result<image::RgbaImage> {
-        if let Some(s) = &self.cover {
-            return Ok(unpack(s)?.frames.remove(0));
-        }
-        art::render(art::svg(&art::face(self.base, false)).as_bytes(), 192)
+        let mut pic = if let Some(s) = &self.cover {
+            unpack(s)?.frames.remove(0)
+        } else {
+            art::render(art::svg(&art::face(self.base, false)).as_bytes(), 192)?
+        };
+        self.finish.paint(&mut pic);
+        Ok(pic)
     }
-    pub fn clip(&self, r: usize, n: u32) -> Result<Clip> {
-        let mut c = self.raw(r, n)?;
+    fn finish_clip(&self, mut c: Clip) -> Clip {
+        if self.finish.mirror {
+            c.hot[0] = c.frames[0].width() - 1 - c.hot[0];
+        }
         for im in &mut c.frames {
+            self.finish.paint(im);
             crate::chase::outline(im, self.border, self.ink);
         }
-        Ok(c)
+        c
+    }
+    pub fn clip(&self, r: usize, n: u32) -> Result<Clip> {
+        Ok(self.finish_clip(self.raw(r, n)?))
     }
     fn raw(&self, r: usize, n: u32) -> Result<Clip> {
         if let Some(s) = self.roles.get(&r) {
             return unpack(s)?.resize(n, [0; 4], 255);
         }
-        let count = if self.base >= crate::dancers::FIRST && matches!(r, 0 | 14) {
+        let count = if (crate::dancers::FIRST..crate::dancers::YANA).contains(&self.base)
+            && matches!(r, 0 | 14)
+        {
             12
         } else if r == 2 || r == 3 {
             8
@@ -106,20 +169,12 @@ impl Theme {
         })
     }
     pub fn cursor_file(&self, r: usize, n: u32) -> Result<Vec<u8>> {
-        let clip = self.clip(r, n)?;
-        if self.roles.contains_key(&r) || clip.frames.len() != 1 {
-            return Ok(clip.encode());
-        }
-        let mut images = vec![clip.encode()];
-        for size in [32, 40, 48, 56, 64, 80, 96, 128] {
-            if size != n {
-                images.push(self.clip(r, size)?.encode());
-            }
-        }
-        Ok(codec::multi_cur(&images))
+        native_sizes(n, |size| self.clip(r, size))
     }
     pub fn reactive(&self, r: usize) -> bool {
-        self.base >= 46 && matches!(r, 0 | 14) && !self.roles.contains_key(&r)
+        (46..crate::dancers::YANA).contains(&self.base)
+            && matches!(r, 0 | 14)
+            && !self.roles.contains_key(&r)
     }
     pub fn reaction(&self, n: u32, pressed: bool) -> Result<Clip> {
         let mut frames = vec![];
@@ -131,7 +186,7 @@ impl Theme {
             1
         };
         for frame in 0..count {
-            let mut im = if animated {
+            let im = if animated {
                 let kind = self.base - crate::dancers::FIRST;
                 let offset = [0, 2, 2, 6, 3, 10][kind];
                 let id = if pressed {
@@ -149,14 +204,13 @@ impl Theme {
                 hot = h;
                 im
             };
-            crate::chase::outline(&mut im, self.border, self.ink);
             frames.push(im);
         }
-        Ok(Clip {
+        Ok(self.finish_clip(Clip {
             frames,
             hot,
             ticks: vec![5; count],
-        })
+        }))
     }
     pub fn apply(&self, r: Option<usize>, n: u32) -> Result<Vec<crate::click::Binding>> {
         let mut reactions = Vec::new();
@@ -164,7 +218,7 @@ impl Theme {
         for i in 0..17 {
             if r.is_none_or(|x| x == i) {
                 if self.reactive(i) {
-                    let idle = install(&self.reaction(n, false)?)?;
+                    let idle = install_bytes(native_sizes(n, |size| self.reaction(size, false))?)?;
                     let pressed = install(&self.reaction(n, true)?)?;
                     system::validate(&pressed)?;
                     reactions.push(crate::click::Binding {
@@ -183,10 +237,27 @@ impl Theme {
         Ok(reactions)
     }
 }
+// Keep the chosen size first for LoadImageW and render each Windows DPI size from source.
+pub fn native_sizes(n: u32, render: impl Fn(u32) -> Result<Clip>) -> Result<Vec<u8>> {
+    let primary = render(n)?;
+    // Windows rejects ANI frames with multiple cursor directory entries.
+    if primary.frames.len() > 1 {
+        return Ok(primary.encode());
+    }
+    let mut sizes = Vec::new();
+    for size in [32, 40, 48, 56, 64, 80, 96, 128] {
+        if size != n {
+            let clip = render(size)?;
+            ensure!(clip.frames.len() == primary.frames.len());
+            sizes.push(clip);
+        }
+    }
+    Ok(primary.encode_sizes(&sizes))
+}
 pub fn install(clip: &Clip) -> Result<PathBuf> {
     install_bytes(clip.encode())
 }
-fn install_bytes(bytes: Vec<u8>) -> Result<PathBuf> {
+pub fn install_bytes(bytes: Vec<u8>) -> Result<PathBuf> {
     let clip = codec::parse(&bytes)?;
     let ext = if clip.frames.len() > 1 { "ani" } else { "cur" };
     let path = system::root().join(format!("{}.{ext}", hex(&Sha256::digest(&bytes))));
@@ -291,7 +362,7 @@ mod tests {
 }
 #[test]
 fn gallery_reactions() -> Result<()> {
-    for i in 46..art::NAMES.len() {
+    for i in 46..crate::dancers::YANA {
         let theme = Theme::builtin(i);
         for n in [24, 48, 128] {
             let idle = theme.reaction(n, false)?;

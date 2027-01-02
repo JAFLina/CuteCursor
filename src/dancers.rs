@@ -1,4 +1,6 @@
 use crate::{motion::Pet, studio::hex};
+pub const YANA: usize = 63;
+pub const YANA_PET: usize = 41;
 pub const FIRST: usize = 57;
 pub const PET: usize = 35;
 pub const END: usize = PET + crate::art::NAMES.len() - FIRST;
@@ -20,6 +22,7 @@ pub fn coat(i: usize) -> [u8; 3] {
         [255, 250, 242],
         [213, 200, 192],
         [250, 244, 234],
+        [235, 109, 55],
     ][i - PET]
 }
 
@@ -33,6 +36,8 @@ pub fn interactive(p: &Pet, id: usize) -> String {
 fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
     let species = p.animal.unwrap();
     let skin = species.saturating_sub(PET);
+    let crunchy = species == PET + 1;
+    let yana = species == YANA_PET;
     let head = hex(p.look.head.unwrap_or(p.fur));
     let sleep = matches!(id, 50 | 51);
     let hit = (52..76).contains(&id);
@@ -56,7 +61,7 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
     let eye = hex(p.look.eyes.unwrap_or([54, 38, 46]));
     let accent = hex(p.look.accent);
     let patch = [
-        "#b98465", "#927269", "#74565a", "#db996a", "#908183", "#ad988a",
+        "#b98465", "#896458", "#74565a", "#db996a", "#908183", "#ad988a", "#ac462d",
     ][skin];
     let shade = p
         .look
@@ -68,6 +73,7 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
     } else {
         wave * [6., 6., 9., 5., 8., 6., 3.][k]
     };
+    let tilt = if yana { tilt + 7. } else { tilt };
     let y = if sleep {
         6.
     } else if k == 4 {
@@ -86,6 +92,9 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
         "<g transform='translate(50 {}) scale({scale}) translate(-50 -50)' fill='{coat}' stroke='{ink}' stroke-width='4' stroke-linejoin='round' stroke-linecap='round'>",
         50. + y
     );
+    if yana {
+        s += "<path d='M55 75Q78 77 87 49C110 80 75 102 53 89Z'/><path d='M80 66L87 50Q95 60 90 72L86 67L83 72Z' fill='#fff0d6' stroke='none'/>";
+    }
     if k == 4 {
         let reach = if sleep { 0. } else { jump / 16. };
         let dx = 28. * reach;
@@ -98,8 +107,14 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
             71. - dy
         );
     } else {
-        s += "<path d='M32 47Q19 67 22 85Q25 99 40 89L56 88Q77 100 79 80L69 48Z'/>";
-        if k == 1 {
+        if crunchy {
+            s += &format!(
+                "<path fill='{patch}' d='M67 75Q78 81 83 63C88 49 101 65 88 82Q80 94 61 88Z'/><path d='M30 46Q13 68 24 86Q30 96 50 89Q75 97 80 82Q85 69 70 46Z'/><ellipse fill='#f8caaa' stroke='none' cx='50' cy='74' rx='19' ry='14'/>"
+            );
+        } else {
+            s += "<path d='M31 48Q14 74 23 88Q30 97 43 89L57 89Q71 97 78 87Q83 73 69 48Z'/>";
+        }
+        if k == 1 && !crunchy {
             s += &format!(
                 "<path d='M39 71v{}q6 8 11 0V70M56 71v{}'/>",
                 17. + wave * 5.,
@@ -109,6 +124,9 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
         if k == 2 {
             s += "<path d='M65 72Q92 82 88 51Q105 88 68 87Z'/>";
         }
+    }
+    if yana {
+        s += "<path fill='#352835' d='M24 59Q50 66 74 59L78 78L68 83L64 78L61 89H37L34 78L29 83L21 78Z'/><path d='M41 69L50 78L60 69' fill='none' stroke='#ffcf79' stroke-width='3'/><circle cx='50' cy='79' r='4' fill='#ffe59e' stroke-width='2'/>";
     }
     if p.look.scarf {
         s += &format!("<path fill='{accent}' d='M27 58Q50 68 73 58L71 69Q51 76 29 69Z'/>");
@@ -130,10 +148,23 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
         s += &format!(
             "<g transform='translate(50 42) scale(1.22 .91)'>{ears}</g><ellipse cx='50' cy='43' rx='35' ry='27'/><g transform='translate(50 40) scale(1.45 1.15)' stroke='none'>{features}</g>"
         );
+    } else if yana {
+        s+=&format!("<path d='M13 34L8 9Q9 3 35 18Q47 11 63 17L85 5Q91 5 84 35L93 49L84 48L90 55Q50 86 10 55L16 48L7 49Z'/>
+<path fill='#572f39' stroke='none' d='M12 12L29 20L17 29ZM84 10L69 21L83 30Z'/>
+<path fill='#ffc0a5' stroke='none' d='M17 18L25 22L19 25ZM81 16L74 21L80 25Z'/>
+<path fill='#fff2dc' stroke='none' d='M13 48Q26 42 50 53Q70 42 86 47L81 49L86 55Q50 81 14 54L21 48Z'/>
+<path fill='{patch}' stroke='none' d='M61 18C47 4 22 17 17 32Q28 29 32 23Q31 28 27 33Q50 30 55 19Q60 28 74 27Z'/>
+<path fill='none' stroke='#ffbd73' stroke-width='3' d='M31 22Q40 15 50 16'/>
+<path d='M22 37l4 2M77 36l-4 3' fill='none'/>");
+    } else if crunchy {
+        s+=&format!("<path d='M14 34L8 10Q7 4 14 7L34 17Q48 11 67 17L85 7Q94 4 92 14L87 35C102 60 79 72 50 71C21 72 -1 60 14 34Z'/>
+<path fill='{patch}' stroke='none' d='M11 10L34 20Q49 14 66 20L90 10L84 34Q66 39 52 24Q49 21 45 27Q33 40 15 34Z'/>
+<path fill='#ffaba7' stroke='none' d='M16 15L28 21L19 27ZM84 15L72 21L81 27Z'/>
+<path stroke-width='3' d='M39 18l3 5M50 16v5M61 18l-3 5M9 46l10 2M91 46l-10 2'/>");
     } else {
-        s += "<path d='M16 35L12 9Q14 5 35 19Q50 15 65 19L87 7L84 34C104 85 -4 85 16 35Z'/>";
+        s += "<path d='M14 36L11 10Q11 4 35 20Q49 14 65 19L86 8Q90 9 85 35C98 57 73 70 50 69C23 70 2 58 14 36Z'/>";
         s += &format!(
-            "<path fill='{patch}' stroke='none' d='M15 12L37 21Q34 40 16 38ZM85 11L67 21Q66 37 83 38Z'/><path fill='#ffb1b8' stroke='none' d='M19 17L28 22L20 26ZM81 17L72 22L80 26Z'/>"
+            "<path fill='{patch}' stroke='none' d='M14 11L37 22Q29 36 16 36ZM86 11L66 21Q64 37 83 36Z'/><path fill='#ffb1b8' stroke='none' d='M19 17L28 22L20 26ZM81 17L72 22L80 26Z'/>"
         );
         if matches!(skin, 1 | 5) {
             s += &format!(
@@ -159,7 +190,13 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
                 if sleep { 6 } else { -6 }
             );
         } else {
-            let radius = if k == 3 || k == 5 { 9. } else { 6. };
+            let radius = if k == 3 || k == 5 {
+                9.
+            } else if crunchy || yana {
+                7.5
+            } else {
+                6.
+            };
             s += &format!(
                 "<circle fill='{eye}' stroke='none' cx='{x}' cy='39' r='{radius}'/><circle fill='white' stroke='none' cx='{}' cy='36' r='2.5'/>",
                 x - 2
@@ -199,6 +236,22 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
         "<g transform='translate(50 36) scale(1.35)'>{}</g></g>",
         p.look.hat(false)
     );
+    if yana && link {
+        s += "<path fill='#ff83a3' stroke-width='2' d='M80 22C60 10 74 1 80 9C89 0 98 11 80 22Z'/>";
+    }
+    if crunchy && !sleep && matches!(k, 1 | 6) {
+        let bite = if k == 1 { [0., 5., 12., 6.][f % 4] } else { 0. };
+        let crumb = if k == 1 && f.is_multiple_of(4) {
+            "<path stroke='#de883c' stroke-width='4' d='M27 58l-4 -3M78 53l5 -4M80 61h5'/>"
+        } else {
+            ""
+        };
+        s+=&format!("<g transform='translate(0 -{bite})'>
+<path fill='#ffbd60' stroke='#9c533b' stroke-width='3' d='M60 75Q44 58 31 75Q44 93 60 80L69 85L68 69Z'/>
+<circle cx='41' cy='74' r='2' fill='#754034' stroke='none'/>
+<path d='M22 75C20 62 38 63 40 75Q40 84 30 85Q21 84 22 75ZM78 75C80 62 62 63 60 75Q60 84 70 85Q79 84 78 75Z'/>
+</g>{crumb}");
+    }
     if k == 2 && link {
         s += "<path fill='#ffda65' stroke-width='2' d='M50 4L54 14L64 17L54 21L50 31L46 21L36 17L46 14Z'/>";
     }
@@ -225,7 +278,7 @@ fn draw(p: &Pet, id: usize, link: bool, k: usize) -> String {
 }
 #[test]
 fn animations() -> anyhow::Result<()> {
-    for i in FIRST..crate::art::NAMES.len() {
+    for i in FIRST..YANA {
         let pet = preset(i);
         assert!(pet.valid());
         let mut runner = crate::chase::Chase::default();
@@ -256,7 +309,7 @@ fn animations() -> anyhow::Result<()> {
 #[ignore = "Visual loop inspection"]
 fn sheet() -> anyhow::Result<()> {
     let mut sheet = image::RgbaImage::from_pixel(960, 480, image::Rgba([255, 244, 249, 255]));
-    for i in FIRST..crate::art::NAMES.len() {
+    for i in FIRST..YANA {
         for f in 0..12 {
             let (pic, _) = crate::art::cursor(i, 0, f, 76)?;
             image::imageops::overlay(
@@ -272,7 +325,7 @@ fn sheet() -> anyhow::Result<()> {
     gif.set_repeat(image::codecs::gif::Repeat::Infinite)?;
     for f in 0..12 {
         let mut grid = image::RgbaImage::from_pixel(540, 340, image::Rgba([255, 244, 249, 255]));
-        for i in FIRST..crate::art::NAMES.len() {
+        for i in FIRST..YANA {
             let (pic, _) = crate::art::cursor(i, 0, f, 144)?;
             image::imageops::overlay(
                 &mut grid,

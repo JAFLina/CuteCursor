@@ -34,6 +34,8 @@ fn locale(i: usize) -> Vec<String> {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Config {
     #[serde(default)]
+    finishes: std::collections::BTreeMap<String, (library::Finish, u32, [u8; 3])>,
+    #[serde(default)]
     tray_decided: bool,
     #[serde(default)]
     #[serde(skip_serializing)]
@@ -72,6 +74,7 @@ impl Default for Config {
     fn default() -> Self {
         let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 1023;
         Self {
+            finishes: Default::default(),
             tray_decided: false,
             sound: 0,
             sounds: Default::default(),
@@ -140,6 +143,8 @@ pub struct App {
     hide: bool,
     checked: bool,
     happy: Option<TextureHandle>,
+    editor_back: usize,
+    cursor_tab: bool,
     page: usize,
     group: usize,
     search: String,
@@ -176,7 +181,7 @@ impl App {
                 .chain(cfg.active_pet.iter_mut())
                 .chain(cfg.saved_pets.values_mut())
             {
-                if let Some(i @ crate::dancers::PET..crate::dancers::END) = pet.animal
+                if let Some(i @ crate::dancers::PET..crate::dancers::YANA_PET) = pet.animal
                     && pet.look.left == 1
                 {
                     pet.look.left = 4 + i - crate::dancers::PET;
@@ -210,6 +215,13 @@ impl App {
                 None => warning = "library.json".into(),
             }
         }
+        for t in &mut db {
+            if let Some(&(finish, width, ink)) = cfg.finishes.get(&t.name) {
+                t.finish = finish;
+                t.border = width.min(5);
+                t.ink = ink;
+            }
+        }
         let faces = vec![None; db.len()];
         let mut play = play::Play::default();
         if !cfg.pet.valid()
@@ -235,7 +247,12 @@ impl App {
                 .unwrap_or_else(|| cfg.pet.clone());
             let start = || -> Result<_> {
                 let name = crate::chase::name(active.animal.unwrap_or(34));
-                if system::status() != format!("CuteCursor · {name}") {
+                if system::status() != format!("CuteCursor · {name}")
+                    || (active.look.direct
+                        && crate::target::direct_bindings(&active)?
+                            .iter()
+                            .any(|b| !system::matches_cursor(b.role, &b.idle)))
+                {
                     system::apply(name, &crate::target::scheme(&active, true)?)?;
                 }
                 crate::motion::start(active.clone())
@@ -272,6 +289,8 @@ impl App {
             hide: false,
             press_start: None,
             checked: false,
+            editor_back: 1,
+            cursor_tab: false,
             page: 7,
             group: 0,
             search: String::new(),
@@ -384,7 +403,11 @@ impl App {
         keep.retain(|b| r.is_some_and(|role| role != b.role));
         self.stop_pet();
         let t = self.db[i].clone();
-        let n = self.cfg.size;
+        let n = if t.finish.size == 0 {
+            self.cfg.size
+        } else {
+            t.finish.size.clamp(24, 128)
+        };
         self.job(c, move || {
             keep.extend(t.apply(r, n)?);
             Ok(Event::Applied(t.name, keep))
@@ -482,9 +505,9 @@ impl App {
         let t = u.input(|i| i.time) as f32;
         card(u)
             .fill(if self.cfg.dark {
-                Color32::from_rgb(73, 51, 78)
+                Color32::from_rgba_unmultiplied(73, 51, 78, 180)
             } else {
-                Color32::from_rgb(255, 227, 235)
+                Color32::from_rgba_unmultiplied(255, 255, 255, 150)
             })
             .show(u, |u| {
                 let width = u.available_width();
@@ -753,12 +776,7 @@ impl App {
                             self.db[i].tags
                         ));
                         u.horizontal_wrapped(|u| {
-                            if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
-                                && u.button(format!("{} {}", icon::PAW_PRINT, l[90])).clicked()
-                            {
-                                self.choose_pet(pet, &c)
-                            }
-                            if u.button(&l[21]).clicked() {
+                            if u.button(&l[218]).clicked() {
                                 self.open(i)
                             }
                             if button(u, &l[22], a) {
@@ -779,180 +797,226 @@ impl App {
                 u.disable();
                 u.spinner();
             }
-            u.set_width(455.);
-            u.heading(&self.db[i].name);
-            if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
-                && u.button(&l[90]).clicked()
-            {
-                self.choose_pet(pet, c);
-                self.preview = false
-            }
-            crate::roles(u, l, &mut self.role);
-            // Preview the Windows Hand role without changing the role being edited.
-            let hover_link = self.role == 0 && self.db[i].base >= 34 && u.link(&l[85]).hovered();
-            let preview_role = if hover_link { 14 } else { self.role };
-            let t = &mut self.db[i];
-            let old = (t.border, t.ink, self.cfg.size);
-            u.horizontal_wrapped(|u| {
-                u.add(Slider::new(&mut self.cfg.size, 24..=128).text("px"));
-                u.color_edit_button_srgb(&mut t.ink);
-                u.add(Slider::new(&mut t.border, 0..=5).text(&l[144]));
-            });
-            if old != (t.border, t.ink, self.cfg.size) {
-                self.cache = None;
-            }
-            let reactive = t.reactive(preview_role);
-            let now = c.input(|i| i.time);
-            let area = Rect::from_min_size(u.cursor().min, vec2(u.available_width(), 140.));
-            let held = reactive
-                && c.input(|i| {
-                    i.pointer.any_down()
-                        && i.pointer.press_origin().is_some_and(|p| area.contains(p))
-                });
-            if held != self.press_start.is_some() {
-                self.press_start = held.then_some(now);
-                self.cache = None;
-            }
-            let time = now - self.press_start.unwrap_or(0.);
-            if self.cache.as_ref().is_none_or(|v| {
-                v.0 != i || v.1 != preview_role || v.2.frames[0].width() != self.cfg.size
-            }) {
-                let clip = if reactive {
-                    t.reaction(self.cfg.size, held)?
-                } else {
-                    t.clip(preview_role, self.cfg.size)?
-                };
-                let idx = clip.frame(time);
-                let tex = texture(c, &clip.frames[idx]);
-                if clip.frames.len() > 1 {
-                    c.request_repaint();
-                }
-                self.cache = Some((i, preview_role, clip, idx, tex))
-            }
-            let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
-            let frame = clip.frame(time);
-            if frame != *idx {
-                *idx = frame;
-                *tex = texture(c, &clip.frames[frame]);
-            }
-            if clip.frames.len() > 1 {
-                c.request_repaint_after(Duration::from_millis(32));
-            }
-            u.horizontal(|u| {
-                for color in [
-                    Color32::from_rgb(255, 249, 251),
-                    Color32::from_rgb(44, 37, 59),
-                ] {
-                    let (r, _) = u.allocate_exact_size(
-                        vec2(218., 140.),
-                        if reactive {
-                            Sense::click()
-                        } else {
-                            Sense::hover()
-                        },
-                    );
-                    u.painter().rect_filled(r, 14., color);
-                    let size = Vec2::splat(self.cfg.size as f32 / c.pixels_per_point());
-                    let p = r.center() - size * 0.5;
-                    let d = c.pixels_per_point();
-                    let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
-                    u.painter().image(
-                        tex.id(),
-                        Rect::from_min_size(p, size),
-                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                        Color32::WHITE,
-                    );
-                }
-            });
-            if u.button(&l[177]).clicked() {
-                let mut copy = self.db[i].clone();
-                copy.name = format!("{} +", copy.name.chars().take(24).collect::<String>());
-                self.add(c, copy)?;
-                self.cfg.fav.insert(self.db[self.pick].name.clone());
-                self.preview = false;
-                return Ok(());
-            }
-            u.horizontal_wrapped(|u| {
-                if button(u, &l[22], a) {
-                    self.apply(c, i, None)
-                }
-                if u.button(&l[23]).clicked() {
-                    self.apply(c, i, Some(self.role))
-                }
-                if u.button(&l[62]).clicked() {
-                    self.preview = false
-                }
-            });
-            u.horizontal_wrapped(|u| -> Result<()> {
-                if u.button(&l[3]).clicked() {
-                    self.editor
-                        .load(self.db[i].clip(self.role, self.cfg.size)?)?;
-                    self.page = 3;
-                    self.preview = false
-                }
-                if u.button(&l[54]).clicked() {
-                    self.page = 2;
-                    self.preview = false;
-                    self.set.clear();
-                    self.title = format!("{} +", self.db[i].name)
-                }
-                if u.button(&l[26]).clicked()
-                    && let Some(mut p) = rfd::FileDialog::new()
-                        .set_file_name("CuteCursor.cute")
-                        .save_file()
-                {
-                    p.set_extension("cute");
-                    let mut t = self.db[i].clone();
-                    let border = t.border;
-                    t.border = 0;
-                    for r in 0..17 {
-                        if !t.roles.contains_key(&r) {
-                            t.roles.insert(r, library::hex(&t.clip(r, 96)?.encode()));
-                        }
-                    }
-                    t.border = border;
-                    let b = serde_json::to_vec(&t)?;
-                    ensure!(b.len() <= 20_000_000, "20 MB");
-                    fs::write(p, b)?;
-                    self.note(c, l[52].clone())
-                }
-                if i >= art::NAMES.len() {
-                    if u.button(&l[30]).clicked()
-                        && let Some(p) = crate::choose()
+            u.set_width(510.);
+            ScrollArea::vertical()
+                .max_height(c.screen_rect().height() - 60.)
+                .show(u, |u| -> Result<()> {
+                    u.set_width(488.);
+                    u.heading(&self.db[i].name);
+                    if let Some(pet) = crate::dancers::pet_id(self.db[i].base)
+                        && u.button(format!("{}  {}", icon::PAW_PRINT, l[227]))
+                            .clicked()
                     {
-                        let cover = codec::import(&p)?.resize(192, [0; 4], 255)?;
-                        self.faces[i] = Some(texture(c, &cover.frames[0]));
-                        self.db[i].cover =
-                            Some(library::hex(&codec::cur(&cover.frames[0], [0, 0])));
-                        self.persist()?
+                        self.choose_pet(pet, c);
+                        self.preview = false
                     }
-                    if u.button(&l[28]).clicked()
-                        && rfd::MessageDialog::new()
-                            .set_title(&l[28])
-                            .set_description(&self.db[i].name)
-                            .set_buttons(rfd::MessageButtons::YesNo)
-                            .show()
-                            == rfd::MessageDialogResult::Yes
-                    {
-                        let old = self.db.remove(i);
-                        if let Err(e) = self.persist() {
-                            self.db.insert(i, old);
-                            return Err(e);
+                    crate::roles(u, l, &mut self.role);
+                    // Preview the Windows Hand role without changing the role being edited.
+                    let hover_link =
+                        self.role == 0 && self.db[i].base >= 34 && u.link(&l[85]).hovered();
+                    let preview_role = if hover_link { 14 } else { self.role };
+                    let t = &mut self.db[i];
+                    let old = (t.finish, t.border, t.ink);
+                    let mut size = if t.finish.size == 0 {
+                        self.cfg.size
+                    } else {
+                        t.finish.size.clamp(24, 128)
+                    };
+                    u.spacing_mut().item_spacing = vec2(8., 6.);
+                    u.spacing_mut().slider_width = 94.;
+                    u.horizontal_wrapped(|u| {
+                        if u.add(Slider::new(&mut size, 24..=128).suffix(" px"))
+                            .changed()
+                        {
+                            t.finish.size = size;
                         }
-                        for items in self.cfg.sets.values_mut() {
-                            items.remove(&old.name);
+                        u.color_edit_button_srgb(&mut t.ink);
+                        u.add(Slider::new(&mut t.border, 0..=5).text(&l[226]));
+                    });
+                    u.horizontal_wrapped(|u| {
+                        if u.color_edit_button_srgb(&mut t.finish.color).changed()
+                            && t.finish.amount == 0
+                        {
+                            t.finish.amount = 65;
                         }
-                        self.cfg.fav.remove(&old.name);
-                        self.cfg.history.retain(|x| x != &old.name);
-                        drop(self.faces.remove(i));
-                        self.pick = 0;
-                        self.preview = false;
+                        u.add(Slider::new(&mut t.finish.amount, 0..=100).text(&l[215]));
+                        u.checkbox(&mut t.finish.mirror, &l[182]);
+                        if u.small_button(&l[69]).clicked() {
+                            t.finish = Default::default();
+                            t.ink = [255; 3];
+                            t.border = 0;
+                            size = self.cfg.size;
+                        }
+                    });
+                    u.horizontal_wrapped(|u| {
+                        u.add(Slider::new(&mut t.finish.saturation, 0..=200).text(&l[216]));
+                        u.add(Slider::new(&mut t.finish.light, -80..=80).text(&l[217]));
+                    });
+                    if old != (t.finish, t.border, t.ink) {
+                        self.cache = None;
+                        self.faces[i] = None;
+                        self.cfg
+                            .finishes
+                            .insert(t.name.clone(), (t.finish, t.border, t.ink));
+                    }
+                    u.small(&l[225]);
+                    let reactive = t.reactive(preview_role);
+                    let now = c.input(|i| i.time);
+                    let area = Rect::from_min_size(u.cursor().min, vec2(u.available_width(), 140.));
+                    let held = reactive
+                        && c.input(|i| {
+                            i.pointer.any_down()
+                                && i.pointer.press_origin().is_some_and(|p| area.contains(p))
+                        });
+                    if held != self.press_start.is_some() {
+                        self.press_start = held.then_some(now);
                         self.cache = None;
                     }
-                }
-                Ok(())
-            })
-            .inner
+                    let time = now - self.press_start.unwrap_or(0.);
+                    if self.cache.as_ref().is_none_or(|v| {
+                        v.0 != i || v.1 != preview_role || v.2.frames[0].width() != size
+                    }) {
+                        let clip = if reactive {
+                            t.reaction(size, held)?
+                        } else {
+                            t.clip(preview_role, size)?
+                        };
+                        let idx = clip.frame(time);
+                        let tex = texture(c, &clip.frames[idx]);
+                        if clip.frames.len() > 1 {
+                            c.request_repaint();
+                        }
+                        self.cache = Some((i, preview_role, clip, idx, tex))
+                    }
+                    let (_, _, clip, idx, tex) = self.cache.as_mut().unwrap();
+                    let frame = clip.frame(time);
+                    if frame != *idx {
+                        *idx = frame;
+                        *tex = texture(c, &clip.frames[frame]);
+                    }
+                    if clip.frames.len() > 1 {
+                        c.request_repaint_after(Duration::from_millis(32));
+                    }
+                    u.horizontal(|u| {
+                        for color in [
+                            Color32::from_rgb(255, 249, 251),
+                            Color32::from_rgb(44, 37, 59),
+                        ] {
+                            let (r, _) = u.allocate_exact_size(
+                                vec2(236., 140.),
+                                if reactive {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                },
+                            );
+                            u.painter().rect_filled(r, 14., color);
+                            let size = Vec2::splat(size as f32 / c.pixels_per_point());
+                            let p = r.center() - size * 0.5;
+                            let d = c.pixels_per_point();
+                            let p = pos2((p.x * d).round() / d, (p.y * d).round() / d);
+                            u.painter().image(
+                                tex.id(),
+                                Rect::from_min_size(p, size),
+                                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                Color32::WHITE,
+                            );
+                        }
+                    });
+                    if u.button(&l[177]).clicked() {
+                        let mut copy = self.db[i].clone();
+                        copy.name = format!("{} +", copy.name.chars().take(24).collect::<String>());
+                        self.add(c, copy)?;
+                        self.cfg.fav.insert(self.db[self.pick].name.clone());
+                        self.preview = false;
+                        return Ok(());
+                    }
+                    u.horizontal_wrapped(|u| {
+                        if button(u, &l[22], a) {
+                            self.apply(c, i, None)
+                        }
+                        if u.button(&l[23]).clicked() {
+                            self.apply(c, i, Some(self.role))
+                        }
+                        if u.button(&l[62]).clicked() {
+                            self.preview = false
+                        }
+                    });
+                    u.horizontal_wrapped(|u| -> Result<()> {
+                        if u.button(&l[3]).clicked() && self.editor.confirm(l) {
+                            self.editor_back = self.page;
+                            self.editor.load(self.db[i].clip(self.role, size)?)?;
+                            self.page = 3;
+                            self.preview = false
+                        }
+                        if u.button(&l[54]).clicked() {
+                            self.page = 2;
+                            self.preview = false;
+                            self.set.clear();
+                            self.title = format!("{} +", self.db[i].name)
+                        }
+                        if u.button(&l[26]).clicked()
+                            && let Some(mut p) = rfd::FileDialog::new()
+                                .set_file_name("CuteCursor.cute")
+                                .save_file()
+                        {
+                            p.set_extension("cute");
+                            let mut t = self.db[i].clone();
+                            let border = t.border;
+                            let finish = std::mem::take(&mut t.finish);
+                            t.border = 0;
+                            for r in 0..17 {
+                                if !t.roles.contains_key(&r) {
+                                    t.roles.insert(r, library::hex(&t.clip(r, 96)?.encode()));
+                                }
+                            }
+                            t.border = border;
+                            t.finish = finish;
+                            let b = serde_json::to_vec(&t)?;
+                            ensure!(b.len() <= 20_000_000, "20 MB");
+                            fs::write(p, b)?;
+                            self.note(c, l[52].clone())
+                        }
+                        if i >= art::NAMES.len() {
+                            if u.button(&l[30]).clicked()
+                                && let Some(p) = crate::choose()
+                            {
+                                let cover = codec::import(&p)?.resize(192, [0; 4], 255)?;
+                                self.faces[i] = Some(texture(c, &cover.frames[0]));
+                                self.db[i].cover =
+                                    Some(library::hex(&codec::cur(&cover.frames[0], [0, 0])));
+                                self.persist()?
+                            }
+                            if u.button(&l[28]).clicked()
+                                && rfd::MessageDialog::new()
+                                    .set_title(&l[28])
+                                    .set_description(&self.db[i].name)
+                                    .set_buttons(rfd::MessageButtons::YesNo)
+                                    .show()
+                                    == rfd::MessageDialogResult::Yes
+                            {
+                                let old = self.db.remove(i);
+                                if let Err(e) = self.persist() {
+                                    self.db.insert(i, old);
+                                    return Err(e);
+                                }
+                                for items in self.cfg.sets.values_mut() {
+                                    items.remove(&old.name);
+                                }
+                                self.cfg.finishes.remove(&old.name);
+                                self.cfg.fav.remove(&old.name);
+                                self.cfg.history.retain(|x| x != &old.name);
+                                drop(self.faces.remove(i));
+                                self.pick = 0;
+                                self.preview = false;
+                                self.cache = None;
+                            }
+                        }
+                        Ok(())
+                    })
+                    .inner
+                })
+                .inner
         });
         if res.should_close() {
             self.preview = false
@@ -982,7 +1046,7 @@ impl App {
             .show(u, |u| -> Result<()> {
                 u.set_width(u.available_width());
                 u.heading(&l[68]);
-                self.cfg.sounds.controls(u, l)?;
+
                 toggle(u, &mut self.cfg.check_updates, &l[174]);
                 if toggle(u, &mut self.auto, &l[35])
                     && let Err(e) = system::startup(self.auto)
@@ -1044,11 +1108,24 @@ impl App {
             0 => self.home(u, l),
             1 | 2 | 4 => self.gallery(u, l)?,
             3 => {
+                u.horizontal_wrapped(|u| -> Result<()> {
+                    if u.button(format!("{}  {}", icon::ARROW_LEFT, l[219]))
+                        .clicked()
+                    {
+                        self.page = self.editor_back;
+                    }
+                    self.editor.toolbar(u, l)
+                })
+                .inner?;
+                if self.page != 3 {
+                    return Ok(());
+                }
                 if button(
                     u,
                     format!("{}   PNG / SVG / GIF / WebM / CUR / ANI", l[25]),
                     self.accent(),
-                ) && let Some(p) = crate::choose()
+                ) && self.editor.confirm(l)
+                    && let Some(p) = crate::choose()
                 {
                     self.job(&c, move || Ok(Event::Edit(codec::import(&p)?)))
                 }
@@ -1076,14 +1153,27 @@ impl App {
                     }
                     let clip = self.editor.out.as_ref().unwrap();
                     t.border = 0;
+                    t.finish = Default::default();
                     t.roles.insert(self.role, library::hex(&clip.encode()));
                     t.cover = Some(library::hex(&codec::cur(&clip.frames[0], clip.hot)));
                     self.add(&c, t)?;
+                    self.editor.mark_saved();
                 } else if act > 0 {
                     self.note(&c, l[52].clone())
                 }
             }
             5 => self.settings(u, l)?,
+            8 => {
+                card(u).show(u,|u|->Result<()>{
+u.set_width(u.available_width());
+u.heading(format!("{}  {}",icon::SPEAKER_HIGH,l[196]));
+u.label(&l[224]);u.separator();
+self.cfg.sounds.controls(u,l)?;
+u.separator();u.weak("MP3   /   WAV   /   OGG Vorbis   /   FLAC     ·     10 s     ·     20 MB");
+Ok(())
+}).inner?;
+            }
+            7 if self.cursor_tab => self.gallery(u, l)?,
             7 => self.playground(u, l)?,
             _ => {
                 card(u)
@@ -1092,7 +1182,7 @@ impl App {
                             u.image((self.happy.as_ref().unwrap().id(), Vec2::splat(145.)));
                             u.heading(concat!("CuteCursor  ", env!("CARGO_PKG_VERSION")));
                             u.label("Rust  •  egui  •  wgpu  •  Win32");
-                            u.label(format!("63 × 17   ·   {}", l[55]));
+                            u.label(format!("64 × 17   ·   {}", l[55]));
                             u.weak(system::profile().display().to_string());
                         });
                         if let Some(v) = self.update_available.clone() {
@@ -1263,10 +1353,10 @@ impl eframe::App for App {
             c.request_repaint();
             return;
         }
-        if self.page != 7 {
+        if self.page != 7 || self.cursor_tab {
             self.play.release_textures();
         }
-        if !matches!(self.page, 0..=2 | 4) && self.faces.iter().any(Option::is_some) {
+        if !matches!(self.page, 0..=2 | 4 | 7) && self.faces.iter().any(Option::is_some) {
             self.faces.fill(None);
         }
         if !self.preview {
@@ -1276,48 +1366,106 @@ impl eframe::App for App {
             self.editor.release_texture();
         }
         SidePanel::left("nav")
-            .exact_width(197.)
+            .exact_width(202.)
             .resizable(false)
             .frame(
                 Frame::new()
-                    .fill(c.style().visuals.window_fill.gamma_multiply(0.91))
+                    .fill(c.style().visuals.panel_fill)
                     .inner_margin(14),
             )
             .show(c, |u| {
-                u.add_space(12.);
-                u.label(
-                    RichText::new(format!("{} CuteCursor", icon::PAW_PRINT))
-                        .size(23.)
-                        .strong()
-                        .color(Color32::from_rgb(220, 92, 145)),
+                let tall = u.available_height() > 660.;
+                u.spacing_mut().item_spacing.y = if tall { 7. } else { 4. };
+                let bounds = u.max_rect().expand(14.);
+                backdrop(u, bounds, a);
+                u.painter().rect_filled(
+                    bounds,
+                    0.,
+                    if self.cfg.dark {
+                        Color32::from_black_alpha(32)
+                    } else {
+                        Color32::from_white_alpha(129)
+                    },
                 );
-                u.add_space(26.);
+                u.add_space(6.);
+                u.horizontal(|u| {
+                    let (logo, _) = u.allocate_exact_size(vec2(38., 38.), Sense::hover());
+                    u.painter().rect_filled(logo, 13., a);
+                    u.painter().text(
+                        logo.center(),
+                        Align2::CENTER_CENTER,
+                        icon::PAW_PRINT,
+                        FontId::proportional(26.),
+                        Color32::from_rgb(83, 42, 73),
+                    );
+                    u.label(RichText::new("CuteCursor").size(21.).strong());
+                });
+                u.add_space(if tall { 17. } else { 4. });
                 for (i, s) in [
                     icon::HOUSE,
                     icon::SQUARES_FOUR,
-                    icon::PAW_PRINT,
-                    icon::FOLDER,
-                    icon::PENCIL,
                     icon::HEART,
+                    icon::FOLDER,
+                    icon::SLIDERS_HORIZONTAL,
+                    icon::PENCIL,
+                    icon::SPEAKER_HIGH,
                     icon::GEAR,
                     icon::INFO,
                 ]
                 .into_iter()
                 .enumerate()
                 {
-                    let i = [0, 1, 7, 2, 3, 4, 5, 6][i];
-                    if i == 5 {
-                        u.add_space(14.);
-                        u.separator();
-                        u.add_space(10.)
+                    let i = [0, 1, 4, 2, 7, 3, 8, 5, 6][i];
+                    if i == 0 || i == 7 {
+                        if i == 7 {
+                            u.add_space(if tall { 12. } else { 2. });
+                        }
+                        if tall {
+                            u.weak(
+                                RichText::new(l[if i == 0 { 228 } else { 229 }].to_uppercase())
+                                    .size(11.)
+                                    .strong(),
+                            );
+                        }
                     }
-                    let (r, b) =
-                        u.allocate_exact_size(vec2(u.available_width(), 45.), Sense::click());
+                    if i == 5 {
+                        u.separator();
+                    }
+                    let (r, b) = u.allocate_exact_size(
+                        vec2(u.available_width(), if tall { 44. } else { 37. }),
+                        Sense::click(),
+                    );
                     let k = c.animate_bool(b.id, self.page == i || b.hovered());
-                    u.painter().rect_filled(r, 14., a.gamma_multiply(k * 0.45));
+                    u.painter().rect_filled(
+                        r,
+                        14.,
+                        a.gamma_multiply(k * if self.page == i { 0.46 } else { 0.18 }),
+                    );
+                    if self.page == i {
+                        u.painter().rect_filled(
+                            Rect::from_center_size(r.left_center() + vec2(2., 0.), vec2(4., 19.)),
+                            2.,
+                            a,
+                        );
+                        u.painter().rect_stroke(
+                            r,
+                            14.,
+                            Stroke::new(1_f32, Color32::from_white_alpha(110)),
+                            StrokeKind::Inside,
+                        );
+                    }
                     for (off, txt, size) in [
                         (12., s, 22.),
-                        (44., l[if i == 7 { 90 } else { i }].as_str(), 15.),
+                        (
+                            44.,
+                            l[match i {
+                                7 => 90,
+                                8 => 212,
+                                _ => i,
+                            }]
+                            .as_str(),
+                            15.,
+                        ),
                     ] {
                         u.painter().text(
                             r.left_center() + vec2(off, 0.),
@@ -1328,14 +1476,28 @@ impl eframe::App for App {
                         );
                     }
                     if b.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        if i == 3 && self.page != 3 {
+                            self.editor_back = self.page;
+                        }
                         self.page = i;
                         self.search.clear();
                         self.group = 0
                     }
                 }
                 u.with_layout(Layout::bottom_up(Align::Min), |u| {
-                    u.small(format!("{}  {}", icon::SPARKLE, self.sys));
-                    u.weak(&l[12]);
+                    if u.available_height() > 55. {
+                        u.add(
+                            Label::new(
+                                RichText::new(
+                                    self.sys.strip_prefix("CuteCursor · ").unwrap_or(&self.sys),
+                                )
+                                .strong(),
+                            )
+                            .truncate(),
+                        );
+                        u.weak(&l[230]);
+                        u.separator();
+                    }
                 });
             });
         CentralPanel::default()
@@ -1345,28 +1507,30 @@ impl eframe::App for App {
                     .inner_margin(24),
             )
             .show(c, |u| {
-                let rect = u.max_rect();
-                let wash = if self.cfg.dark { 18 } else { 32 };
-                for (x, y, r, col) in [
-                    (0.1, 0.2, 215., a),
-                    (0.92, 0.74, 245., Color32::from_rgb(157, 214, 220)),
-                    (0.65, 0.05, 172., Color32::from_rgb(208, 177, 245)),
-                ] {
-                    u.painter().circle_filled(
-                        rect.min + vec2(rect.width() * x, rect.height() * y),
-                        r,
-                        col.gamma_multiply(wash as f32 / 255.),
-                    );
-                }
+                backdrop(u, u.max_rect().expand(24.), a);
                 u.horizontal(|u| {
-                    u.heading(&l[if self.page == 7 { 90 } else { self.page }]);
+                    u.heading(
+                        RichText::new(
+                            &l[match self.page {
+                                7 => 90,
+                                8 => 212,
+                                i => i,
+                            }],
+                        )
+                        .strong(),
+                    );
+                    if self.page == 7 {
+                        u.add_space(10.);
+                        u.selectable_value(&mut self.cursor_tab, false, &l[214]);
+                        u.selectable_value(&mut self.cursor_tab, true, &l[213]);
+                    }
                     if self.rx.is_some() {
                         u.spinner();
                         u.label(&l[70]);
                     }
                 });
                 u.add_space(9.);
-                if self.page == 7 {
+                if self.page == 7 && !self.cursor_tab {
                     if self.rx.is_some() {
                         u.disable();
                     }
@@ -1471,7 +1635,8 @@ impl eframe::App for App {
             let dir = std::path::PathBuf::from(dir);
             let step = self.smoke / 24;
             if self.smoke.is_multiple_of(24) {
-                self.page = step.min(7);
+                self.page = if step == 15 { 8 } else { step.min(7) };
+                self.ask_close = false;
                 if step == 5 {
                     self.cfg.sounds.choice = [6, 1];
                 }
@@ -1508,7 +1673,7 @@ impl eframe::App for App {
                     self.cfg.pet.offset = if step == 9 { 8 } else { 48 };
                 }
                 if step == 8 {
-                    self.open(59);
+                    self.open(58);
                     self.role = 0
                 }
             }
@@ -1537,7 +1702,7 @@ impl eframe::App for App {
             });
             self.smoke += 1;
             c.request_repaint();
-            if self.smoke > 360 {
+            if self.smoke > 384 {
                 self.exiting = true;
                 c.send_viewport_cmd(ViewportCommand::Close)
             }
@@ -1570,7 +1735,7 @@ mod tests {
     fn locales() {
         for i in 0..5 {
             let l = locale(i);
-            assert_eq!(l.len(), 212);
+            assert_eq!(l.len(), 231);
             assert!(!l.iter().any(String::is_empty))
         }
     }

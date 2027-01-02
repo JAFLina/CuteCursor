@@ -146,8 +146,8 @@ impl Settings {
         std::array::from_fn(|b| self.load(b))
     }
     pub fn controls(&mut self, u: &mut Ui, l: &[String]) -> Result<()> {
-        u.strong(&l[196]);
         for b in 0..2 {
+            u.add_space(8.);
             let old = self.choice[b];
             let mut selected = old.min(6 + self.items.len());
             let label = |i: usize| {
@@ -161,9 +161,9 @@ impl Settings {
             let mut preview = false;
             u.push_id(("sound", b), |u| {
                 u.horizontal_wrapped(|u| {
-                    u.label(&l[149 + b]);
+                    u.strong(&l[149 + b]);
                     ComboBox::from_id_salt("choice")
-                        .width(110.)
+                        .width(190.)
                         .selected_text(label(selected))
                         .show_ui(u, |u| {
                             for i in 0..=6 + self.items.len() {
@@ -177,6 +177,7 @@ impl Settings {
                 });
                 if selected != 0 {
                     u.horizontal_wrapped(|u| {
+                        u.spacing_mut().slider_width = 210.;
                         preview = u
                             .add(
                                 Slider::new(&mut self.volume[b], 0..=100)

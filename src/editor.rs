@@ -6,11 +6,26 @@ use crate::{
 };
 use anyhow::Result;
 use eframe::egui::*;
+#[derive(Clone, Copy, PartialEq)]
+struct Edit {
+    turns: u8,
+    mirror: bool,
+    speed: u32,
+    reversed: bool,
+    size: u32,
+    crop: [u32; 4],
+    alpha: u8,
+    hot: [u32; 2],
+}
 #[derive(Default)]
 pub struct Editor {
     pub source: Option<Clip>,
     pub out: Option<Clip>,
     pub paused: bool,
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+    saved: Option<Edit>,
+    dragging: bool,
     frame: usize,
     turns: u8,
     mirror: bool,
@@ -23,10 +38,95 @@ pub struct Editor {
     tex: Option<(usize, TextureHandle)>,
 }
 impl Editor {
+    fn state(&self) -> Edit {
+        Edit {
+            turns: self.turns,
+            mirror: self.mirror,
+            speed: self.speed,
+            reversed: self.reversed,
+            size: self.size,
+            crop: self.crop,
+            alpha: self.alpha,
+            hot: self.out.as_ref().map_or([0; 2], |c| c.hot),
+        }
+    }
+    fn restore(&mut self, edit: Edit) -> Result<()> {
+        self.turns = edit.turns;
+        self.mirror = edit.mirror;
+        self.speed = edit.speed;
+        self.reversed = edit.reversed;
+        self.size = edit.size;
+        self.crop = edit.crop;
+        self.alpha = edit.alpha;
+        self.refresh()?;
+        self.out.as_mut().unwrap().hot = edit.hot;
+        Ok(())
+    }
+    fn travel(&mut self, redo: bool) -> Result<()> {
+        let current = self.state();
+        let step = if redo {
+            self.redo.pop()
+        } else {
+            self.undo.pop()
+        };
+        if let Some(edit) = step {
+            if redo {
+                self.undo.push(current);
+            } else {
+                self.redo.push(current);
+            }
+            self.restore(edit)?;
+        }
+        Ok(())
+    }
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.state());
+    }
+    pub fn confirm(&self, l: &[String]) -> bool {
+        self.source.is_none()
+            || self.saved == Some(self.state())
+            || rfd::MessageDialog::new()
+                .set_title(&l[222])
+                .set_description(&l[223])
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                == rfd::MessageDialogResult::Yes
+    }
+    pub fn toolbar(&mut self, u: &mut Ui, l: &[String]) -> Result<()> {
+        if self.source.is_none() {
+            return Ok(());
+        }
+        let keys = !u.ctx().wants_keyboard_input();
+        for (i, redo) in [false, true].into_iter().enumerate() {
+            let available = if redo {
+                !self.redo.is_empty()
+            } else {
+                !self.undo.is_empty()
+            };
+            let key = if redo { Key::Y } else { Key::Z };
+            if u.add_enabled(available, Button::new(&l[220 + i]))
+                .on_hover_text(if redo { "Ctrl+Y" } else { "Ctrl+Z" })
+                .clicked()
+                || (keys && u.input_mut(|input| input.consume_key(Modifiers::CTRL, key)))
+            {
+                self.travel(redo)?;
+            }
+        }
+        if u.button(&l[222]).clicked() && self.confirm(l) {
+            *self = Default::default();
+        }
+        Ok(())
+    }
     pub fn release_texture(&mut self) {
         self.tex = None;
     }
     pub fn load(&mut self, c: Clip) -> Result<()> {
+        *self = Default::default();
+        self.reset(c)?;
+        self.mark_saved();
+        Ok(())
+    }
+    fn reset(&mut self, c: Clip) -> Result<()> {
         self.turns = 0;
         self.mirror = false;
         self.frame = 0;
@@ -82,6 +182,7 @@ impl Editor {
         };
         let (w, h) = src.frames[0].dimensions();
         let count = src.frames.len();
+        let previous = self.state();
         let mut change = false;
         let mut action = 0;
         u.columns(2, |cols| -> Result<()> {
@@ -147,7 +248,7 @@ impl Editor {
             }
             if u.small_button(&l[188]).clicked() {
                 let source = self.source.take().unwrap();
-                self.load(source)?;
+                self.reset(source)?;
                 return Ok(());
             }
             if change {
@@ -253,6 +354,20 @@ impl Editor {
             }
             Ok(())
         })?;
+        let down = u.input(|i| i.pointer.primary_down());
+        if self.state() != previous {
+            if !self.dragging {
+                if self.undo.len() >= 64 {
+                    self.undo.remove(0);
+                }
+                self.undo.push(previous);
+                self.redo.clear();
+            }
+            self.dragging = down;
+        }
+        if !down {
+            self.dragging = false;
+        }
         if let Some(c) = &self.out {
             match action {
                 1 | 2 => {
@@ -285,7 +400,10 @@ impl Editor {
                     }
                 }
                 3 | 5 => {
-                    let path = library::install(c)?;
+                    let path =
+                        library::install_bytes(library::native_sizes(c.frames[0].width(), |n| {
+                            c.resize(n, [0; 4], 255)
+                        })?)?;
                     let paths = if action == 5 {
                         (0..system::KEYS.len())
                             .map(|r| (r, path.clone()))
@@ -297,6 +415,9 @@ impl Editor {
                 }
                 _ => {}
             }
+        }
+        if action == 2 || (action == 1 && count == 1) {
+            self.mark_saved();
         }
         Ok(action)
     }
@@ -319,5 +440,23 @@ fn edits_survive_refresh() -> Result<()> {
         &e.source.as_ref().unwrap().frames[7],
     ));
     assert_eq!(out.frames[0], expected);
+    Ok(())
+}
+#[test]
+fn edit_history() -> Result<()> {
+    let mut e = Editor::default();
+    e.load(library::Theme::builtin(58).clip(0, 48)?)?;
+    let before = e.out.as_ref().unwrap().encode();
+    e.undo.push(e.state());
+    e.mirror = true;
+    e.size = 60;
+    e.speed = 120;
+    e.refresh()?;
+    e.out.as_mut().unwrap().hot = [17, 19];
+    let after = e.out.as_ref().unwrap().encode();
+    e.travel(false)?;
+    assert_eq!(e.out.as_ref().unwrap().encode(), before);
+    e.travel(true)?;
+    assert_eq!(e.out.as_ref().unwrap().encode(), after);
     Ok(())
 }

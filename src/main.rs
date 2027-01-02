@@ -161,7 +161,18 @@ fn export_assets() -> anyhow::Result<()> {
         let dir = path.join(name);
         std::fs::create_dir_all(&dir)?;
         for (r, key) in system::KEYS.iter().enumerate() {
-            let bytes = library::Theme::builtin(i).cursor_file(r, 48)?;
+            let theme = library::Theme::builtin(i);
+            let native = dir.join("verify.cur");
+            let data = theme.cursor_file(r, 48)?;
+            let native = native.with_extension(if data.starts_with(b"RIFF") {
+                "ani"
+            } else {
+                "cur"
+            });
+            std::fs::write(&native, data)?;
+            system::validate(&native)?;
+            std::fs::remove_file(native)?;
+            let bytes = theme.clip(r, 48)?.encode();
             let ext = if bytes.starts_with(b"RIFF") {
                 "ani"
             } else {
@@ -172,5 +183,25 @@ fn export_assets() -> anyhow::Result<()> {
             system::validate(&file)?;
         }
     }
+    Ok(())
+}
+#[test]
+#[ignore = "Draw catalog"]
+fn catalog() -> anyhow::Result<()> {
+    let mut sheet = image::RgbaImage::from_pixel(800, 512, image::Rgba([250, 243, 248, 255]));
+    for i in 0..64 {
+        let t = library::Theme::builtin(i);
+        let a = t.clip(0, 32)?;
+        let b = if (46..63).contains(&i) {
+            t.reaction(48, true)?
+        } else {
+            t.clip(14, 48)?
+        };
+        let x = (i % 8 * 100) as i64;
+        let y = (i / 8 * 64) as i64;
+        image::imageops::overlay(&mut sheet, &a.frames[0], x + 4, y + 16);
+        image::imageops::overlay(&mut sheet, &b.frames[b.frames.len() / 2], x + 40, y + 8);
+    }
+    sheet.save("docs/catalog.png")?;
     Ok(())
 }

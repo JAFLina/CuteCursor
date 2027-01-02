@@ -1,3 +1,7 @@
+# 2.2.0
+
+37 automated tests passed on Windows. Clippy passed with warnings denied. The export test loaded 64 × 17 native cursors and their standalone variants with LoadImageW. The Chase export loaded 42 animations. Windows rejected multi-entry ANI frames during development, so animations use one resolution per frame. Static themes include multiple resolutions. Screens were captured with an isolated Portable profile. No real reboot or live registry switch was performed for this release.
+
 # CuteCursor 2.1.6
 
 Проверены импорт MP3, WAV, FLAC и OGG Vorbis, ограничение длительности, независимая громкость и воспроизведение встроенных звуков. Повторный запуск проверен с открытым окном, после сворачивания и из трея.
